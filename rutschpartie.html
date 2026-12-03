@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kohly Rutschpartie</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+/* Layout: endless sketchbook canvas fills the screen; title bar on top, tool panel docked at the bottom, zoom buttons on the right. Single light "sketchbook" look by design. */
+:root {
+  --paper: #f7f9fd; --grid: #e3e9f4; --ink: #1b2440; --muted: #6b7795; --card: #ffffff;
+  --turbo: #ff6a3d; --deko: #2fae6b; --sun: #ffb703; --sel: #dbe6ff;
+  --f-display: "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --f-body: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--f-body); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; }
+.top > * { pointer-events: auto; }
+.back { font: 800 14px var(--f-body); color: var(--ink); background: var(--card); border: 2px solid var(--ink); border-radius: 12px; padding: 7px 11px; text-decoration: none; }
+.top h1 { margin: 0 auto 0 4px; font: 400 22px var(--f-display); text-shadow: 0 2px 0 var(--paper); }
+.stat { background: var(--ink); color: #fff; border-radius: 999px; padding: 5px 12px; font: 800 14px var(--f-body); font-variant-numeric: tabular-nums; }
+.panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); background: var(--card); border: 2px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); padding: 6px; display: grid; gap: 6px; max-width: calc(100% - 24px); }
+.row { display: flex; gap: 6px; justify-content: center; }
+.tb { width: 46px; height: 46px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); display: grid; place-items: center; gap: 0; padding: 3px 0 2px; cursor: pointer; font: 800 9.5px var(--f-body); }
+.tb svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.tb[aria-pressed="true"] { background: var(--sel); }
+.tb:focus-visible, .go:focus-visible, .back:focus-visible, .zoom button:focus-visible, .menu button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); }
+.go { min-width: 108px; height: 46px; border: 0; border-radius: 12px; background: var(--turbo); color: #fff; font: 400 21px var(--f-display); display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0 14px; }
+.go svg { width: 18px; height: 18px; fill: currentColor; }
+.go.stop { background: var(--ink); }
+.zoom { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); display: grid; gap: 6px; }
+.zoom button { width: 40px; height: 40px; border-radius: 12px; border: 2px solid var(--ink); background: var(--card); font: 800 20px var(--f-body); color: var(--ink); cursor: pointer; }
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(27,36,64,.35); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.overlay[hidden] { display: none; }
+.menu { background: var(--card); border: 3px solid var(--ink); border-radius: 20px; box-shadow: 6px 6px 0 var(--ink); padding: 20px; display: grid; gap: 10px; width: min(100%, 22rem); }
+.menu h2 { margin: 0; font: 400 26px var(--f-display); }
+.menu p { margin: 0; color: var(--muted); line-height: 1.45; font-size: 15px; }
+.menu button { font: 800 15px var(--f-body); border: 2px solid var(--ink); border-radius: 12px; background: var(--card); color: var(--ink); padding: 10px 12px; cursor: pointer; text-align: left; }
+.menu button.main { background: var(--turbo); border-color: var(--turbo); color: #fff; text-align: center; }
+.menu button small { display: block; color: var(--muted); font-weight: 700; }
+.toast { position: fixed; left: 50%; top: max(64px, calc(env(safe-area-inset-top, 0px) + 54px)); transform: translateX(-50%); background: var(--ink); color: #fff; font-weight: 800; padding: 8px 14px; border-radius: 999px; transition: opacity .3s; pointer-events: none; white-space: nowrap; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Zeichenfläche für die Strecke"></canvas>
+
+<div class="top">
+  <a class="back" href="index.html">&#8249; Spiele</a>
+  <h1>Rutschpartie</h1>
+  <span class="stat" id="stat" hidden></span>
+</div>
+
+<div class="zoom">
+  <button id="zin" type="button" aria-label="Hineinzoomen">+</button>
+  <button id="zout" type="button" aria-label="Herauszoomen">&minus;</button>
+</div>
+
+<div class="panel" id="panel">
+  <div class="row" id="editRow1">
+    <button class="tb" data-tool="pen" aria-pressed="true" title="Freihand zeichnen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/></svg>Stift</button>
+    <button class="tb" data-tool="line" aria-pressed="false" title="Gerade Linie"><svg viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>Linie</button>
+    <button class="tb" data-tool="erase" aria-pressed="false" title="Radierer"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H6l-3-3z"/><path d="M9 9l6 6"/><path d="M11 19h9"/></svg>Radierer</button>
+    <button class="tb" data-tool="hand" aria-pressed="false" title="Verschieben"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg>Schieben</button>
+    <button class="tb" data-tool="start" aria-pressed="false" title="Startpunkt setzen"><svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>Start</button>
+    <button class="tb" id="type" title="Linienart wechseln"><span class="sw" id="sw"></span><span id="typeName">Normal</span></button>
+  </div>
+  <div class="row" id="editRow2">
+    <button class="tb" id="undo" title="Rückgängig"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>Zurück</button>
+    <button class="tb" id="clear" title="Alles löschen"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Leeren</button>
+    <button class="tb" id="tracks" title="Strecken"><svg viewBox="0 0 24 24"><path d="M3 17c4-8 7 2 11-5s5-4 7-4"/><circle cx="6" cy="20" r="1.2"/></svg>Strecken</button>
+    <button class="go" id="play" type="button"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>Los!</button>
+  </div>
+  <div class="row" id="playRow" hidden>
+    <button class="tb" id="restart" title="Neu starten"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8H8"/><path d="M11 1L8 4l3 3"/></svg>Neustart</button>
+    <button class="go stop" id="stop" type="button"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>Stopp</button>
+  </div>
+</div>
+
+<div class="overlay" id="help" hidden>
+  <div class="menu">
+    <h2>Kohly Rutschpartie</h2>
+    <p>Zeichne eine Strecke und lass Kohly auf seinem Schlitten losrutschen. Die Strecke ist endlos: mit zwei Fingern verschieben und zoomen.</p>
+    <p><b style="color:var(--ink)">Schwarz</b> ist normale Bahn, <b style="color:var(--turbo)">Orange</b> gibt Turbo in Zeichenrichtung, <b style="color:var(--deko)">Grün</b> ist nur Deko.</p>
+    <p>Stößt Kohly mit dem Kopf an, fällt er vom Schlitten. Tipp für Loopings: Lass dort, wo sich die Bahn kreuzt, eine kleine Lücke.</p>
+    <button class="main" id="helpGo" type="button">Los geht's</button>
+  </div>
+</div>
+
+<div class="overlay" id="trackMenu" hidden>
+  <div class="menu">
+    <h2>Strecken</h2>
+    <button data-demo="loop" type="button">Looping und Sprung<small>Vorgebaute Strecke zum Ausprobieren</small></button>
+    <button data-demo="waves" type="button">Hügelwelle<small>Wellen mit Turbo-Abschnitten</small></button>
+    <button data-demo="empty" type="button">Leere Seite<small>Nur ein Startbrett, du baust den Rest</small></button>
+    <button data-demo="help" type="button">Anleitung</button>
+    <button data-demo="cancel" type="button" style="text-align:center">Schließen</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" style="opacity:0"></div>
+
+<script id="core">
+// Physics core (no DOM): Verlet points + sticks, swept point-vs-segment collision on a spatial grid.
+(function (root) {
+  const G = 0.04375, CELL = 96, ITER = 4, FRIC = 0.00005, ACC = 0.03, TICK = 1 / 120;
+  // sled tail, sled nose, Kohly seat, Kohly head: [x, y, radius] relative to the start point
+  const BODY = [[-14, 0, 4], [14, 0, 4], [0, -7, 3], [0, -27, 4]];
+  // [a, b, binding]; bindings tie Kohly to the sled and break on a crash
+  const STICKS = [[0, 1, 0], [2, 3, 0], [0, 2, 1], [1, 2, 1], [0, 3, 1], [1, 3, 1]];
+
+  // Lines are one-sided: solid only from the front (left of the drawing direction, i.e. the top of a
+  // left-to-right line; f = -1 flips it). That lets a loop cross its own entry without blocking it.
+  function prep(l) {
+    const dx = l.x2 - l.x1, dy = l.y2 - l.y1, L2 = dx * dx + dy * dy || 1e-6, L = Math.sqrt(L2), f = l.f || 1;
+    return { x1: l.x1, y1: l.y1, x2: l.x2, y2: l.y2, t: l.t, dx, dy, L2, ux: dx / L, uy: dy / L, nx: f * dy / L, ny: -f * dx / L, s: 0 };
+  }
+  function create(lines, start, v0 = 0.6) {
+    const grid = new Map();
+    for (const raw of lines) {
+      if (raw.t === 's') continue;
+      const l = prep(raw);
+      const x0 = Math.floor(Math.min(l.x1, l.x2) / CELL), x1 = Math.floor(Math.max(l.x1, l.x2) / CELL);
+      const y0 = Math.floor(Math.min(l.y1, l.y2) / CELL), y1 = Math.floor(Math.max(l.y1, l.y2) / CELL);
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+        const k = cx * 1048576 + cy; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(l);
+      }
+    }
+    const pts = BODY.map(([x, y, r]) => ({ x: start[0] + x, y: start[1] + y, px: start[0] + x - v0, py: start[1] + y, r }));
+    return { pts, sticks: STICKS.map(([a, b, bind]) => [a, b, bind, Math.hypot(BODY[a][0] - BODY[b][0], BODY[a][1] - BODY[b][1])]), grid, stamp: 0, crashed: false, crashTick: -1, ticks: 0 };
+  }
+  function crash(s) { if (s.crashed) return; s.crashed = true; s.crashTick = s.ticks; s.sticks = s.sticks.filter(st => !st[2]); }
+  function hit(s, p, i, l) {
+    const dPrev = (p.px - l.x1) * l.nx + (p.py - l.y1) * l.ny, dCur = (p.x - l.x1) * l.nx + (p.y - l.y1) * l.ny;
+    if (dPrev < -.5 || dCur >= p.r || dCur >= dPrev) return; // behind the line, clear of it, or moving away
+    const side = 1;
+    let t;
+    if (dCur < 0 && dPrev > 0) { const k = dPrev / (dPrev - dCur); t = ((p.px + (p.x - p.px) * k - l.x1) * l.dx + (p.py + (p.y - p.py) * k - l.y1) * l.dy) / l.L2; }
+    else t = ((p.x - l.x1) * l.dx + (p.y - l.y1) * l.dy) / l.L2;
+    if (t < 0 || t > 1) return;
+    const push = side * p.r - dCur;
+    p.x += l.nx * push; p.y += l.ny * push;
+    let vx = p.x - p.px, vy = p.y - p.py;
+    const vn = (vx * l.nx + vy * l.ny) * side;
+    if (vn < 0) { vx -= l.nx * side * vn; vy -= l.ny * side * vn; }
+    const vt = vx * l.ux + vy * l.uy;
+    vx -= l.ux * vt * FRIC; vy -= l.uy * vt * FRIC;
+    if (l.t === 'a') { vx += l.ux * ACC; vy += l.uy * ACC; }
+    p.px = p.x - vx; p.py = p.y - vy;
+    if (i >= 2) crash(s);
+  }
+  function collide(s, p, i) {
+    const r = p.r;
+    const x0 = Math.floor((Math.min(p.x, p.px) - r) / CELL), x1 = Math.floor((Math.max(p.x, p.px) + r) / CELL);
+    const y0 = Math.floor((Math.min(p.y, p.py) - r) / CELL), y1 = Math.floor((Math.max(p.y, p.py) + r) / CELL);
+    const stamp = ++s.stamp;
+    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+      const a = s.grid.get(cx * 1048576 + cy); if (!a) continue;
+      for (const l of a) { if (l.s === stamp) continue; l.s = stamp; hit(s, p, i, l); }
+    }
+  }
+  function tick(s) {
+    for (const p of s.pts) { const vx = p.x - p.px, vy = p.y - p.py; p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + G; }
+    for (let it = 0; it < ITER; it++) {
+      for (const [a, b, , rest] of s.sticks) {
+        const A = s.pts[a], B = s.pts[b], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1e-6, k = (d - rest) / d * .5;
+        A.x += dx * k; A.y += dy * k; B.x -= dx * k; B.y -= dy * k;
+      }
+      for (let i = 0; i < s.pts.length; i++) collide(s, s.pts[i], i);
+    }
+    s.ticks++;
+  }
+  const speed = s => Math.hypot(s.pts[0].x - s.pts[0].px + s.pts[1].x - s.pts[1].px, s.pts[0].y - s.pts[0].py + s.pts[1].y - s.pts[1].py) / 2;
+
+  // demo tracks
+  function builder() {
+    const lines = [];
+    const add = (pts, t = 'n') => { for (let i = 1; i < pts.length; i++) lines.push({ x1: pts[i - 1][0], y1: pts[i - 1][1], x2: pts[i][0], y2: pts[i][1], t }); };
+    const bez = (p0, p1, p2, p3, n = 24) => Array.from({ length: n + 1 }, (_, i) => {
+      const t = i / n, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+      return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+    });
+    const cross = (p, q, r, s) => {
+      const d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0]); if (!d) return null;
+      const t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d, u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d;
+      return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t] : null;
+    };
+    const tree = (x, y, h) => { add([[x, y], [x, y - h * .35]], 's'); add([[x - h * .3, y - h * .3], [x, y - h], [x + h * .3, y - h * .3], [x - h * .3, y - h * .3]], 's'); };
+    return { lines, add, bez, tree, cross };
+  }
+  const DEMOS = {
+    loop() {
+      const { lines, add, bez, tree, cross } = builder();
+      add([[-80, 10], [40, 10]]);
+      add(bez([40, 10], [200, 10], [300, 330], [520, 330]));
+      add([[520, 330], [700, 330]]);
+      // The way down crosses the way up; a gap in the way up lets Kohly pass through on his way out.
+      const R = 110, cx = 700, cy = 330, d = 2 * R, lp = [];
+      for (let i = 0; i <= 80; i++) { const a = i / 80 * 2 * Math.PI; lp.push([cx + R * Math.sin(a) + d * a / (2 * Math.PI), cy - R * (1 - Math.cos(a))]); }
+      let X = null;
+      for (let i = 1; i <= 40 && !X; i++) for (let j = 41; j <= 80 && !X; j++) X = cross(lp[i - 1], lp[i], lp[j - 1], lp[j]);
+      const gap = p => X && Math.hypot(p[0] - X[0], p[1] - X[1]) < 44;
+      const up = lp.slice(0, 41), down = lp.slice(40);
+      add(up.slice(0, up.findIndex(gap))); add(up.slice(up.length - 1 - [...up].reverse().findIndex(gap) + 1)); add(down);
+      add([[cx + d, cy], [1150, 330]]);
+      add(bez([1150, 330], [1230, 330], [1270, 310], [1320, 262], 14));
+      add(bez([1470, 222], [1640, 245], [1840, 430], [2080, 460]));
+      add([[2080, 460], [2300, 460]]);
+      const hills = []; for (let x = 2300; x <= 3100; x += 20) hills.push([x, 460 - 26 * Math.sin((x - 2300) / 800 * Math.PI * 3)]);
+      add(hills);
+      add([[3100, 460], [3500, 460]]);
+      add(bez([3500, 460], [3750, 460], [3900, 390], [3990, 160]));
+      tree(-40, 10, 70); tree(560, 330, 60); tree(1080, 330, 80); tree(2150, 460, 70); tree(3300, 460, 90);
+      add([[3420, 460], [3420, 360], [3480, 375], [3420, 390]], 's');
+      return { lines, start: [0, 5] };
+    },
+    waves() {
+      const { lines, add, bez, tree } = builder();
+      add([[-80, 10], [40, 10]]);
+      add(bez([40, 10], [160, 10], [220, 160], [360, 170]));
+      let pts = [];
+      for (let x = 360; x <= 2400; x += 16) pts.push([x, 170 + 60 * Math.sin((x - 360) / 340 * Math.PI) + (x - 360) * .06]);
+      add(pts);
+      for (let k = 0; k < 5; k++) { const x0 = 360 + 340 * (2 * k + 1) - 120; const seg = []; for (let x = x0; x <= x0 + 90; x += 15) seg.push([x, 170 + 60 * Math.sin((x - 360) / 340 * Math.PI) + (x - 360) * .06]); add(seg, 'a'); }
+      for (let x = 500; x < 2400; x += 380) tree(x, 170 + 60 * Math.sin((x - 360) / 340 * Math.PI) + (x - 360) * .06, 60);
+      return { lines, start: [0, 5] };
+    },
+    empty() { const { lines, add } = builder(); add([[-80, 10], [60, 10]]); return { lines, start: [0, 5] }; },
+  };
+  root.RutschCore = { create, tick, speed, DEMOS, TICK };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<script>
+(() => {
+  const { create, tick, speed, DEMOS, TICK } = window.RutschCore;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d'), $ = id => document.getElementById(id);
+  const css = getComputedStyle(document.documentElement), V = k => css.getPropertyValue(k).trim();
+  const COL = { paper: V('--paper'), grid: V('--grid'), ink: V('--ink'), muted: V('--muted'), turbo: V('--turbo'), deko: V('--deko'), sun: V('--sun') };
+  const TYPES = [['n', 'Normal', COL.ink], ['a', 'Turbo', COL.turbo], ['s', 'Deko', COL.deko]];
+
+  let W = 0, H = 0, dpr = 1;
+  const cam = { x: 200, y: 120, z: 1 };
+  let lines = [], start = [0, 5], undoStack = [];
+  let tool = 'pen', typeIdx = 0, mode = 'edit', sim = null, acc = 0, trail = [];
+  let gesture = null, pinch = null; const ptrs = new Map();
+
+  // persistence
+  const pack = () => JSON.stringify({ s: start, l: lines.map(l => [+l.x1.toFixed(1), +l.y1.toFixed(1), +l.x2.toFixed(1), +l.y2.toFixed(1), l.t, l.f === -1 ? -1 : 1]) });
+  let saveT = 0;
+  function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('rutsch2-track', pack()); } catch (e) {} }, 300); }
+  function loadSaved() {
+    try {
+      const d = JSON.parse(localStorage.getItem('rutsch2-track') || 'null');
+      if (d && Array.isArray(d.l)) { lines = d.l.map(([x1, y1, x2, y2, t, f]) => ({ x1, y1, x2, y2, t, f: f || 1 })); start = d.s; return true; }
+    } catch (e) {}
+    return false;
+  }
+
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, 2.5); W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const toWorld = (sx, sy) => [(sx - W / 2) / cam.z + cam.x, (sy - H / 2) / cam.z + cam.y];
+  function focus(x, y) { cam.x = x + W * .25 / cam.z; cam.y = y + H * .12 / cam.z; }
+  function zoomAt(f, sx, sy) {
+    const [wx, wy] = toWorld(sx, sy); cam.z = Math.max(.15, Math.min(4, cam.z * f));
+    cam.x = wx - (sx - W / 2) / cam.z; cam.y = wy - (sy - H / 2) / cam.z;
+  }
+  let toastT = 0;
+  function toast(t) { $('toast').textContent = t; $('toast').style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.opacity = 0, 1800); }
+
+  // tools
+  function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); }
+  document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  function showType() { const [, n, c] = TYPES[typeIdx]; $('sw').style.background = c; $('typeName').textContent = n; }
+  $('type').addEventListener('click', () => { typeIdx = (typeIdx + 1) % 3; showType(); if (tool !== 'pen' && tool !== 'line') setTool('pen'); });
+  $('undo').addEventListener('click', () => {
+    const u = undoStack.pop(); if (!u) return toast('Nichts zum Rückgängigmachen');
+    if (u.add) lines = lines.filter(l => !u.add.includes(l));
+    if (u.del) lines.push(...u.del);
+    if (u.start) start = u.start;
+    save();
+  });
+  $('clear').addEventListener('click', () => {
+    if (!lines.length) return;
+    undoStack.push({ del: lines.slice() }); lines = []; save(); toast('Alles gelöscht. Mit Zurück holst du es wieder.');
+  });
+  $('tracks').addEventListener('click', () => { $('trackMenu').hidden = false; });
+  $('trackMenu').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (e.target === $('trackMenu')) $('trackMenu').hidden = true; if (!b) return;
+    $('trackMenu').hidden = true;
+    const k = b.dataset.demo;
+    if (k === 'help') { $('help').hidden = false; return; }
+    if (k === 'cancel') return;
+    const d = DEMOS[k]();
+    undoStack.push({ add: d.lines, del: lines.slice(), start: start.slice() });
+    lines = d.lines; start = d.start; save(); focus(start[0], start[1]);
+    toast(k === 'empty' ? 'Leere Seite. Zeichne los!' : 'Strecke geladen. Tippe auf Los!');
+  });
+  $('helpGo').addEventListener('click', () => { $('help').hidden = true; try { localStorage.setItem('rutsch2-help', '1'); } catch (e) {} });
+  $('zin').addEventListener('click', () => zoomAt(1.25, W / 2, H / 2));
+  $('zout').addEventListener('click', () => zoomAt(.8, W / 2, H / 2));
+
+  // run / stop
+  function play() {
+    if (!lines.some(l => l.t !== 's')) return toast('Zeichne zuerst eine Bahn');
+    sim = create(lines, start); acc = 0; trail = []; mode = 'play';
+    $('editRow1').hidden = $('editRow2').hidden = true; $('playRow').hidden = false; $('stat').hidden = false;
+  }
+  function stop() {
+    mode = 'edit'; sim = null; $('editRow1').hidden = $('editRow2').hidden = false; $('playRow').hidden = true; $('stat').hidden = true;
+    focus(start[0], start[1]);
+  }
+  $('play').addEventListener('click', play);
+  $('stop').addEventListener('click', stop);
+  $('restart').addEventListener('click', () => { sim = create(lines, start); acc = 0; trail = []; });
+  addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter') { if (e.target.closest && e.target.closest('button,a')) return; e.preventDefault(); mode === 'play' ? stop() : play(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); $('undo').click(); }
+  });
+
+  // pointer input: one finger = tool, two fingers = pan + pinch zoom
+  function distSeg(px, py, l) {
+    const dx = l.x2 - l.x1, dy = l.y2 - l.y1, L2 = dx * dx + dy * dy || 1e-6;
+    const t = Math.max(0, Math.min(1, ((px - l.x1) * dx + (py - l.y1) * dy) / L2));
+    return Math.hypot(px - l.x1 - dx * t, py - l.y1 - dy * t);
+  }
+  function snap(w) {
+    const r = 14 / cam.z; let best = null, bd = r;
+    for (const l of lines) for (const [x, y] of [[l.x1, l.y1], [l.x2, l.y2]]) { const d = Math.hypot(x - w[0], y - w[1]); if (d < bd) { bd = d; best = [x, y]; } }
+    return best || w;
+  }
+  function eraseAt(w) {
+    const r = 16 / cam.z, gone = lines.filter(l => distSeg(w[0], w[1], l) < r);
+    if (gone.length) { lines = lines.filter(l => !gone.includes(l)); gesture.del.push(...gone); }
+  }
+  function beginGesture(sx, sy) {
+    const w = toWorld(sx, sy), t = TYPES[typeIdx][0];
+    if (mode === 'play' || tool === 'hand') gesture = { kind: 'pan', sx, sy, cx: cam.x, cy: cam.y };
+    else if (tool === 'pen') { const p = snap(w); gesture = { kind: 'pen', last: p, lastS: [sx, sy], add: [], t }; }
+    else if (tool === 'line') gesture = { kind: 'line', a: snap(w), b: w, t };
+    else if (tool === 'erase') { gesture = { kind: 'erase', del: [] }; eraseAt(w); }
+    else if (tool === 'start') gesture = { kind: 'start' };
+  }
+  function moveGesture(sx, sy) {
+    const g = gesture; if (!g) return;
+    const w = toWorld(sx, sy);
+    if (g.kind === 'pan') { cam.x = g.cx - (sx - g.sx) / cam.z; cam.y = g.cy - (sy - g.sy) / cam.z; }
+    else if (g.kind === 'pen') {
+      if (Math.hypot(sx - g.lastS[0], sy - g.lastS[1]) < 6) return;
+      const l = { x1: g.last[0], y1: g.last[1], x2: w[0], y2: w[1], t: g.t }; lines.push(l); g.add.push(l); g.last = w; g.lastS = [sx, sy];
+    }
+    else if (g.kind === 'line') g.b = w;
+    else if (g.kind === 'erase') eraseAt(w);
+  }
+  function endGesture(sx, sy, cancel) {
+    const g = gesture; gesture = null; if (!g) return;
+    if (g.kind === 'pen') {
+      if (cancel) { lines = lines.filter(l => !g.add.includes(l)); return; }
+      if (g.add.length) {
+        // a stroke drawn right-to-left keeps its solid side on top
+        if (g.add[g.add.length - 1].x2 < g.add[0].x1) for (const l of g.add) l.f = -1;
+        undoStack.push({ add: g.add }); save();
+      }
+    } else if (g.kind === 'line' && !cancel) {
+      const b = snap(g.b);
+      if (Math.hypot(b[0] - g.a[0], b[1] - g.a[1]) > 3) { const l = { x1: g.a[0], y1: g.a[1], x2: b[0], y2: b[1], t: g.t, f: b[0] < g.a[0] ? -1 : 1 }; lines.push(l); undoStack.push({ add: [l] }); save(); }
+    } else if (g.kind === 'erase') { if (g.del.length) { undoStack.push({ del: g.del }); save(); } }
+    else if (g.kind === 'start' && !cancel) {
+      const w = toWorld(sx, sy); undoStack.push({ start: start.slice() }); start = [w[0], w[1] - 6]; save(); toast('Startpunkt gesetzt');
+    }
+  }
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 2) {
+      endGesture(0, 0, true);
+      const [a, b] = [...ptrs.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: cam.z, w: toWorld(mx, my) };
+    } else if (ptrs.size === 1 && !pinch) beginGesture(e.clientX, e.clientY);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      cam.z = Math.max(.15, Math.min(4, pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
+      cam.x = pinch.w[0] - (mx - W / 2) / cam.z; cam.y = pinch.w[1] - (my - H / 2) / cam.z;
+    } else if (!pinch) moveGesture(e.clientX, e.clientY);
+  });
+  const up = e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (pinch) { if (!ptrs.size) pinch = null; return; }
+    endGesture(e.clientX, e.clientY, e.type === 'pointercancel');
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); }, { passive: false });
+
+  // rendering
+  function hex(x, y, r) { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); } ctx.closePath(); }
+  function drawGrid() {
+    const step = cam.z < .45 ? 200 : 40, [x0, y0] = toWorld(0, 0), [x1, y1] = toWorld(W, H);
+    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1 / cam.z; ctx.beginPath();
+    for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+    for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+    ctx.stroke();
+  }
+  function drawLines() {
+    const [x0, y0] = toWorld(-20, -20), [x1, y1] = toWorld(W + 20, H + 20);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [t, , c] of TYPES) {
+      ctx.strokeStyle = c; ctx.lineWidth = Math.max(2.4, 3 / cam.z * .9); ctx.beginPath();
+      for (const l of lines) {
+        if (l.t !== t || Math.max(l.x1, l.x2) < x0 || Math.min(l.x1, l.x2) > x1 || Math.max(l.y1, l.y2) < y0 || Math.min(l.y1, l.y2) > y1) continue;
+        ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2);
+      }
+      ctx.stroke();
+    }
+    // turbo arrows show the push direction
+    ctx.fillStyle = '#fff';
+    for (const l of lines) {
+      if (l.t !== 'a') continue; const len = Math.hypot(l.x2 - l.x1, l.y2 - l.y1); if (len < 10) continue;
+      const ux = (l.x2 - l.x1) / len, uy = (l.y2 - l.y1) / len, mx = (l.x1 + l.x2) / 2, my = (l.y1 + l.y2) / 2;
+      ctx.beginPath(); ctx.moveTo(mx + ux * 3, my + uy * 3); ctx.lineTo(mx - ux * 2 - uy * 2, my - uy * 2 + ux * 2); ctx.lineTo(mx - ux * 2 + uy * 2, my - uy * 2 - ux * 2); ctx.fill();
+    }
+  }
+  function drawRider(pts, crashed, t) {
+    const [a, b, c, d] = pts;
+    // sled
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), len = Math.hypot(b.x - a.x, b.y - a.y);
+    ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(ang);
+    ctx.strokeStyle = COL.ink; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-3, 3); ctx.lineTo(len, 3); ctx.arc(len, -2, 5, Math.PI / 2, -Math.PI / 2, true); ctx.stroke();
+    ctx.fillStyle = '#c9773a'; ctx.fillRect(-4, -4, len + 4, 4.5); ctx.strokeRect(-4, -4, len + 4, 4.5);
+    ctx.beginPath(); ctx.moveTo(4, .5); ctx.lineTo(4, 3); ctx.moveTo(len - 6, .5); ctx.lineTo(len - 6, 3); ctx.stroke();
+    ctx.restore();
+    // Kohly
+    const mx = (c.x + d.x) / 2, my = (c.y + d.y) / 2, ka = Math.atan2(d.y - c.y, d.x - c.x) + Math.PI / 2;
+    const vx = (c.x - c.px + d.x - d.px) / 2;
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(ka);
+    // scarf flutters against the motion
+    const fl = Math.max(-1, Math.min(1, -vx / 3)), wv = Math.sin(t / 70) * 2;
+    ctx.strokeStyle = '#e8434b'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(0, 2); ctx.quadraticCurveTo(12 * fl, 2 + wv, 18 * fl, 6 - wv); ctx.stroke();
+    hex(0, 0, 11.5); ctx.fillStyle = '#2b2f3a'; ctx.fill(); ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.stroke();
+    if (crashed) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+      for (const ex of [-4, 4]) { ctx.beginPath(); ctx.moveTo(ex - 2, -4); ctx.lineTo(ex + 2, 0); ctx.moveTo(ex + 2, -4); ctx.lineTo(ex - 2, 0); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(0, 5.5, 2, 0, 7); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff'; for (const ex of [-4, 4]) { ctx.beginPath(); ctx.ellipse(ex, -2, 2.6, 3.3, 0, 0, 7); ctx.fill(); }
+      ctx.fillStyle = COL.ink; for (const ex of [-3.3, 4.7]) { ctx.beginPath(); ctx.arc(ex, -1.6, 1.3, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 2.5, 3.6, .2 * Math.PI, .8 * Math.PI); ctx.stroke();
+    }
+    // bobble hat
+    ctx.fillStyle = '#e8434b'; ctx.beginPath(); ctx.moveTo(-8, -8); ctx.quadraticCurveTo(0, -17, 8, -8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -15, 2.6, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  function ghostRider() {
+    const B = [[-14, 0], [14, 0], [0, -7], [0, -27]].map(([x, y]) => ({ x: start[0] + x, y: start[1] + y, px: start[0] + x, py: start[1] + y }));
+    return B;
+  }
+  function draw(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = COL.paper; ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (W / 2 - cam.x * cam.z), dpr * (H / 2 - cam.y * cam.z));
+    drawGrid(); drawLines();
+    const g = gesture;
+    if (g && g.kind === 'line') { ctx.strokeStyle = TYPES[typeIdx][2]; ctx.globalAlpha = .55; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(g.a[0], g.a[1]); ctx.lineTo(g.b[0], g.b[1]); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (g && g.kind === 'erase' && ptrs.size) { const [sx, sy] = [...ptrs.values()][0], w = toWorld(sx, sy); ctx.strokeStyle = COL.muted; ctx.lineWidth = 1.5 / cam.z; ctx.beginPath(); ctx.arc(w[0], w[1], 16 / cam.z, 0, 7); ctx.stroke(); }
+    if (mode === 'edit') {
+      // start flag + parked Kohly
+      ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(start[0] - 26, start[1] + 4); ctx.lineTo(start[0] - 26, start[1] - 40); ctx.stroke();
+      ctx.fillStyle = COL.sun; ctx.beginPath(); ctx.moveTo(start[0] - 26, start[1] - 40); ctx.lineTo(start[0] - 6, start[1] - 34); ctx.lineTo(start[0] - 26, start[1] - 28); ctx.fill();
+      drawRider(ghostRider(), false, now);
+    } else if (sim) {
+      if (trail.length > 1) { ctx.strokeStyle = 'rgba(107,119,149,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(trail[0][0], trail[0][1]); for (const p of trail) ctx.lineTo(p[0], p[1]); ctx.stroke(); }
+      drawRider(sim.pts, sim.crashed, now);
+    }
+  }
+
+  // main loop: fixed 120 Hz physics
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (mode === 'play' && sim) {
+      acc += dt; let n = 0;
+      while (acc >= TICK && n++ < 10) { tick(sim); acc -= TICK; }
+      const s = sim.pts, mx = (s[0].x + s[1].x) / 2, my = (s[0].y + s[1].y) / 2;
+      trail.push([mx, my + 3]); if (trail.length > 70) trail.shift();
+      const k = s[3], tx = (k.x + s[2].x) / 2 + (k.x - k.px) * 25, ty = (k.y + s[2].y) / 2 + (k.y - k.py) * 15;
+      if (!pinch) { cam.x += (tx - cam.x) * Math.min(1, dt * 5); cam.y += (ty - cam.y) * Math.min(1, dt * 5); }
+      const kmh = Math.round(speed(sim) * 120 * .12), sec = (sim.ticks * TICK).toFixed(1).replace('.', ',');
+      $('stat').textContent = sim.crashed ? `Gestürzt bei ${sec} s` : `${sec} s · ${kmh} km/h`;
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('resize', resize); resize();
+  showType();
+  if (!loadSaved()) { const d = DEMOS.loop(); lines = d.lines; start = d.start; }
+  cam.z = Math.max(.6, Math.min(1.6, Math.min(W, H) / 330));
+  focus(start[0], start[1]);
+  try { if (!localStorage.getItem('rutsch2-help')) $('help').hidden = false; } catch (e) { $('help').hidden = false; }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

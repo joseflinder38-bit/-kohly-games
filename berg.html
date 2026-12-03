@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kohly Bergfahrt</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+/* Layout: full-screen canvas (side view of the hills), slim status bar on top, gas and brake pedals at the
+   bottom corners, start / garage / game-over cards centred on top. Each landscape has its own look by design. */
+:root {
+  --ink: #1b2440; --paper: #fffaf0; --muted: #5b6685; --sun: #ffc531; --cyan: #5ef0ff;
+  --f-display: "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --f-body: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: #8fd3ff; color: var(--ink); font-family: var(--f-body); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 6px; align-items: center; padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; z-index: 2; }
+.hud > * { pointer-events: auto; }
+.back, .ib { white-space: nowrap; font: 800 14px var(--f-body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: 7px 10px; text-decoration: none; cursor: pointer; }
+.ib { width: 38px; height: 36px; padding: 0; font-size: 16px; display: grid; place-items: center; }
+.chip { background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; padding: 4px 9px; font-weight: 800; font-variant-numeric: tabular-nums; font-size: 15px; display: flex; gap: 5px; align-items: center; }
+.chip.h { margin-left: auto; }
+.gem { width: 12px; height: 14px; background: var(--cyan); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); display: inline-block; }
+.pedal { position: fixed; bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: 112px; height: 112px; border: 3px solid var(--ink); border-radius: 26px; background: rgba(255,250,240,.82); display: grid; place-items: center; font: 400 17px var(--f-display); color: var(--ink); z-index: 2; touch-action: none; box-shadow: 0 5px 0 rgba(27,36,64,.35); }
+.pedal small { font: 800 11px var(--f-body); letter-spacing: .08em; }
+.pedal.on { transform: translateY(4px); box-shadow: 0 1px 0 rgba(27,36,64,.35); background: #fff3c4; }
+#brake { left: max(16px, env(safe-area-inset-left, 0px)); }
+#gas { right: max(16px, env(safe-area-inset-right, 0px)); background: rgba(255,197,49,.9); }
+#gas.on { background: #ffe08a; }
+.card-wrap { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 3; background: rgba(27,36,64,.35); overflow-y: auto; }
+.card { background: var(--paper); border: 3px solid var(--ink); border-radius: 22px; padding: 18px; width: min(360px, 100%); display: grid; gap: 11px; text-align: center; box-shadow: 0 6px 0 rgba(27,36,64,.35); }
+.card h1 { margin: 0; font: 400 clamp(30px, 9vw, 40px)/1 var(--f-display); }
+.card h1 span { color: #2fb67a; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.sub { font-weight: 800; color: var(--ink); font-size: 14px; display: flex; justify-content: center; gap: 6px; align-items: center; }
+.stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sb { border: 2px solid #e2e6f0; background: #fff; border-radius: 12px; padding: 6px 2px 5px; cursor: pointer; font: 800 11px var(--f-body); color: var(--muted); display: grid; gap: 3px; justify-items: center; }
+.sb i { width: 30px; height: 22px; border-radius: 7px; border: 3px solid var(--ink); display: block; }
+.sb.sel { border-color: var(--ink); background: #fff3c4; color: var(--ink); }
+.sb.lock { opacity: .75; }
+.ups { display: grid; gap: 6px; }
+.up { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; border: 2px solid #e2e6f0; border-radius: 14px; padding: 6px 8px; text-align: left; }
+.up b { font: 400 16px var(--f-display); display: block; }
+.up small { color: var(--muted); font-size: 12px; }
+.dots { display: flex; gap: 3px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--ink); display: block; }
+.dots i.on { background: #2fb67a; }
+.buy { font: 800 13px var(--f-body); border: 2px solid var(--ink); border-radius: 10px; padding: 6px 8px; background: var(--sun); cursor: pointer; display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+.buy:disabled { background: #eef0f5; color: #8a93ab; cursor: default; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { border: 2px solid #e2e6f0; border-radius: 14px; padding: 8px; display: grid; gap: 2px; }
+.stat b { font: 400 24px var(--f-display); font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.card p.new { color: #d9532b; font-weight: 800; }
+.btn { font: 400 22px var(--f-display); border: 3px solid var(--ink); border-radius: 16px; padding: 10px 14px; background: var(--sun); color: var(--ink); cursor: pointer; }
+.btn.ghost { background: #fff; font: 800 15px var(--f-body); padding: 9px 12px; }
+.btn:focus-visible, .ib:focus-visible, .back:focus-visible, .sb:focus-visible, .buy:focus-visible { outline: 3px solid #2f8ad8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Kohly Bergfahrt Spielfeld"></canvas>
+<div class="hud">
+  <a class="back" href="index.html">&#8249; Spiele</a>
+  <div class="chip h" title="Meter"><span id="dist">0</span>&nbsp;m</div>
+  <div class="chip" title="Kristalle"><i class="gem"></i><span id="gems">0</span></div>
+  <button class="ib" id="snd" type="button" aria-label="Ton an oder aus">&#128266;</button>
+  <button class="ib" id="pause" type="button" aria-label="Pause">&#10074;&#10074;</button>
+</div>
+<div class="pedal" id="brake" aria-hidden="true"><div>&#9664;<br><small>BREMSE</small></div></div>
+<div class="pedal" id="gas" aria-hidden="true"><div>&#9654;<br><small>GAS</small></div></div>
+
+<div class="card-wrap" id="start">
+  <div class="card">
+    <h1>Kohly <span>Bergfahrt</span></h1>
+    <p>Fahr mit Kohlys Geländewagen so weit es geht über die Hügel. Sammel Kanister, sonst geht dir der Sprit aus, und lande nicht auf dem Kopf!</p>
+    <p style="font-size:13px"><b>Gas</b> rechts, <b>Bremse</b> links. In der Luft kippst du mit Gas nach hinten und mit Bremse nach vorn. Saltos und weite Sprünge bringen Kristalle.</p>
+    <div class="sub">Deine Kristalle: <i class="gem"></i><span id="bank">0</span></div>
+    <div class="sub">Strecke</div>
+    <div class="stages" id="stages"></div>
+    <div class="sub">Garage</div>
+    <div class="ups" id="ups"></div>
+    <div class="stats"><div class="stat"><small>Rekord hier</small><b id="bestS">0 m</b></div><div class="stat"><small>Fahrten</small><b id="runsS">0</b></div></div>
+    <button class="btn" id="go" type="button">Losfahren!</button>
+  </div>
+</div>
+<div class="card-wrap" id="paused" hidden>
+  <div class="card"><h1>Pause</h1><button class="btn" id="resume" type="button">Weiter</button><button class="btn ghost" id="quit" type="button">Zur Garage</button></div>
+</div>
+<div class="card-wrap" id="over" hidden>
+  <div class="card">
+    <h1 id="ovT">Autsch!</h1>
+    <p id="ovWhy"></p>
+    <div class="stats">
+      <div class="stat"><small>Meter</small><b id="oM">0</b></div>
+      <div class="stat"><small>Rekord</small><b id="oBest">0</b></div>
+      <div class="stat"><small>Kristalle</small><b id="oG">0</b></div>
+      <div class="stat"><small>Saltos</small><b id="oF">0</b></div>
+    </div>
+    <p class="new" id="oNew" hidden>Neuer Rekord!</p>
+    <button class="btn" id="again" type="button">Nochmal</button>
+    <button class="btn ghost" id="menu" type="button">Zur Garage</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('c'), c = cv.getContext('2d');
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  const SAVE = 'kohly-berg-v1', MUTE = 'kohly-berg-mute';
+  const save = { bank: 0, runs: 0, stage: 'wiese', own: ['wiese'], best: {}, up: { motor: 0, feder: 0, reifen: 0, tank: 0 } };
+  try { const s = JSON.parse(store.get(SAVE) || '{}'); Object.assign(save, s); save.up = Object.assign({ motor: 0, feder: 0, reifen: 0, tank: 0 }, s.up || {}); } catch (e) {}
+  const persist = () => store.set(SAVE, JSON.stringify(save));
+
+  // ---- landscapes: hill shape (amplitude / wavelength per octave), gravity and grip
+  const STAGES = {
+    wiese: { n: 'Hügelwiese', cost: 0, g: 1, grip: 1, oct: [[230, 800], [90, 260], [16, 70]], sky: ['#5cb8ff', '#d6f0ff'], hill: ['#9fd39a', '#79bf7a'], top: '#4fbf5f', top2: '#7ddc6f', dirt: '#8a5a36', dot: '#7a4e2e', ico: '#4fbf5f' },
+    wueste: { n: 'Wüste', cost: 800, g: 1, grip: .85, oct: [[260, 1000], [110, 320], [10, 60]], sky: ['#ff9d5c', '#ffe3b0'], hill: ['#f2c27a', '#e0a95e'], top: '#e8b56c', top2: '#f6d697', dirt: '#c98f4f', dot: '#b57d42', ico: '#e8b56c' },
+    mond: { n: 'Mond', cost: 2000, g: .34, grip: .9, oct: [[240, 700], [100, 240], [20, 80]], sky: ['#05061a', '#1d1f45'], hill: ['#3b3f5a', '#2c2f47'], top: '#b9bccb', top2: '#e3e5ee', dirt: '#8d90a3', dot: '#777a8e', ico: '#b9bccb' },
+    eis: { n: 'Eisberg', cost: 3500, g: 1, grip: .48, oct: [[200, 650], [90, 220], [14, 60]], sky: ['#7fb4e8', '#eef8ff'], hill: ['#cfe6f7', '#b3d4ee'], top: '#f4fbff', top2: '#ffffff', dirt: '#8db4cf', dot: '#7aa3c0', ico: '#bfe3ff' },
+  };
+  const UPS = {
+    motor: ['Motor', 'mehr Kraft und Tempo'], feder: ['Federung', 'weicher über Buckel'],
+    reifen: ['Reifen', 'mehr Grip am Hang'], tank: ['Tank', 'mehr Sprit pro Kanister'],
+  };
+  const COST = [200, 450, 900, 1500, 2400];
+  if (!STAGES[save.stage] || !save.own.includes(save.stage)) save.stage = 'wiese';
+
+  // ---- sound
+  let AC = null, muted = store.get(MUTE) === '1', eng = null;
+  function ac() { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); return AC; }
+  function snd(f, d = .1, type = 'square', v = .04, to = 0, at = 0) {
+    if (muted) return;
+    try {
+      const A = ac(), o = A.createOscillator(), g = A.createGain(), n = A.currentTime + at;
+      o.type = type; o.frequency.setValueAtTime(f, n); if (to) o.frequency.exponentialRampToValueAtTime(to, n + d);
+      g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0001, n + d);
+      o.connect(g).connect(A.destination); o.start(n); o.stop(n + d + .02);
+    } catch (e) {}
+  }
+  function engine(on, f = 50, v = .03) {
+    try {
+      if (on && !muted) {
+        if (!eng) { const A = ac(), o = A.createOscillator(), fl = A.createBiquadFilter(), g = A.createGain(); o.type = 'sawtooth'; fl.type = 'lowpass'; fl.frequency.value = 500; g.gain.value = 0; o.connect(fl).connect(g).connect(A.destination); o.start(); eng = { o, g }; }
+        eng.o.frequency.setTargetAtTime(f, AC.currentTime, .05); eng.g.gain.setTargetAtTime(v, AC.currentTime, .08);
+      } else if (eng) { eng.o.stop(); eng = null; }
+    } catch (e) {}
+  }
+  const sndBtn = $('snd');
+  const sndIcon = () => { sndBtn.innerHTML = muted ? '&#128264;' : '&#128266;'; };
+  sndIcon();
+  sndBtn.onclick = () => { muted = !muted; store.set(MUTE, muted ? '1' : '0'); sndIcon(); sndBtn.blur(); if (muted) engine(false); };
+
+  // ---- terrain: smooth value noise, sampled every SEG units (20 units = 1 m)
+  const SEG = 8, M = 20, R = 16, WB = 64, L0 = 26, HSTEP = 1 / 120;
+  const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let seed = 1, hs = [], STG = STAGES.wiese;
+  const hash = n => { const s = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
+  const vnoise = t => { const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return hash(i) + (hash(i + 1) - hash(i)) * u; };
+  function genH(x) {
+    const d = clamp(x / 24000, 0, 1), ramp = clamp((x - 300) / 900, 0, 1), rr = ramp * ramp * (3 - 2 * ramp), o = STG.oct;
+    let y = o[0][0] * (.5 + .8 * d) * vnoise(x / o[0][1]) + o[1][0] * (.3 + d) * vnoise(x / o[1][1] + 50) + o[2][0] * d * vnoise(x / o[2][1] + 99);
+    if (STG === STAGES.mond) { const k = Math.floor(x / 900), cx = k * 900 + 450 + hash(k + 7) * 200, w = 90 + 60 * Math.abs(hash(k + 3)); if (Math.abs(x - cx) < w && x > 1500) y -= Math.cos((x - cx) / w * Math.PI / 2) ** 2 * 45; }
+    return rr * y;
+  }
+  function gH(x) {
+    if (x < 0) return 0;
+    const i = Math.floor(x / SEG); while (hs.length <= i + 1) hs.push(genH(hs.length * SEG));
+    const f = x / SEG - i; return hs[i] + (hs[i + 1] - hs[i]) * f;
+  }
+  function gN(x) { const s = (gH(x + 3) - gH(x - 3)) / 6, l = Math.hypot(s, 1); return [-s / l, 1 / l]; }
+
+  let W, H, DPR, S = 1;
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    S = clamp(Math.min(W / 640, H / 520) * 1.25, .6, 1.6);
+  }
+  addEventListener('resize', resize); resize();
+
+  // ---- car: 4 points (rear wheel, front wheel, chassis rear, chassis front) moved with Verlet + constraints
+  let st = 'menu', P, car, gas = false, brake = false, T, camX, camY, gems, cans, parts, floats, fuel, fuelMax, gemsRun, flips, maxX, why, deadT, nextCan, canK, nextGem, stillT, acc;
+  const stats = () => {
+    const u = save.up;
+    return { accel: 26 + 8 * u.motor, vmax: 300 + 50 * u.motor, ks: .1 + .035 * u.feder, damp: .14 + .03 * u.feder, grip: (.34 + .06 * u.reifen) * STG.grip, tank: 100 + 25 * u.tank };
+  };
+  let K = stats();
+  function pt(x, y, w) { return { x, y, px: x, py: y, w }; }
+  function reset() {
+    STG = STAGES[save.stage]; seed = Object.keys(STAGES).indexOf(save.stage) + 1; hs = []; K = stats();
+    const x0 = 120, gy = gH(x0);
+    P = [pt(x0 - WB / 2, gy + R + 2, 1), pt(x0 + WB / 2, gy + R + 2, 1), pt(x0 - WB / 2, gy + R + 2 + L0, 1 / 3), pt(x0 + WB / 2, gy + R + 2 + L0, 1 / 3)];
+    car = { om: [0, 0], ang: [0, 0], con: [false, false], air: 0, rot: 0, lastA: 0, dead: false, head: [0, 0] };
+    T = 0; camX = x0 + 120; camY = gy + 60; gems = []; cans = []; parts = []; floats = []; fuelMax = K.tank; fuel = fuelMax; gemsRun = 0; flips = 0; maxX = x0; why = ''; deadT = 0; stillT = 0; acc = 0;
+    nextCan = 140 * M; canK = 0; nextGem = 500;
+    spawn();
+  }
+  function spawn() {
+    while (nextCan < maxX + 2200) { cans.push({ x: nextCan, got: false }); canK++; nextCan += Math.min(500, 170 + 20 * canK) * M; }
+    while (nextGem < maxX + 2200) {
+      const r = Math.random(), v = r < .03 ? 50 : r < .18 ? 10 : 2, n = v === 50 ? 1 : 5;
+      for (let i = 0; i < n; i++) gems.push({ x: nextGem + i * 26, v, got: false });
+      nextGem += rnd(500, 900);
+    }
+  }
+  function frameVec() { const a = P[2], b = P[3], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { ux: dx / l, uy: dy / l, nx: dy / l, ny: -dx / l, l }; }   // n points "down" in car space
+  function rotateCar(w) {   // adds angular velocity (rad/s, counter-clockwise) around the car's centre
+    let cx = 0, cy = 0; for (const p of P) { cx += p.x; cy += p.y; } cx /= 4; cy /= 4;
+    for (const p of P) { p.px -= -(p.y - cy) * w * HSTEP; p.py -= (p.x - cx) * w * HSTEP; }
+  }
+  function step() {
+    const h = HSTEP, g = 620 * STG.g, grounded = car.con[0] || car.con[1], fr = frameVec();
+    // engine and brakes act on the wheels; in the air they tilt the car
+    const on = gas && fuel > 0 && !car.dead, omMax = K.vmax / R;
+    for (let i = 0; i < 2; i++) {
+      if (on) car.om[i] = Math.min(omMax, car.om[i] + K.accel * h * (car.om[i] < 0 ? 3 : 1));
+      else if (brake && !car.dead) car.om[i] = car.om[i] > .5 ? car.om[i] - 70 * h : Math.max(-omMax * .35, car.om[i] - K.accel * .6 * h);
+      else car.om[i] *= .998;
+    }
+    if (!car.dead) {
+      if (!grounded) { if (on) rotateCar(5.2 * h * 60 / 60 * 1.0); else if (brake) rotateCar(-5.2 * h); }
+      else if (on && car.om[0] < omMax * .95) rotateCar(1.6 * h);
+    }
+    for (const p of P) { const vx = (p.x - p.px) * .9995, vy = (p.y - p.py) * .9995; p.px = p.x; p.py = p.y; p.x += vx; p.y += vy - g * h * h; }
+    car.con = [false, false];
+    const nrm = [null, null];
+    for (let it = 0; it < 4; it++) {
+      // rigid chassis
+      { const a = P[2], b = P[3], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, k = (l - WB) / l / 2; a.x += dx * k; a.y += dy * k; b.x -= dx * k; b.y -= dy * k; }
+      // suspension: wheels slide along the car's down axis; sideways they are held firmly
+      const f = frameVec();
+      for (let i = 0; i < 2; i++) {
+        const wh = P[i], an = P[2 + i], rx = wh.x - an.x, ry = wh.y - an.y, along = rx * f.ux + ry * f.uy, perp = rx * f.nx + ry * f.ny;
+        let dPerp = (L0 - perp) * K.ks; const np = perp + dPerp; if (np < L0 - 14) dPerp = L0 - 14 - perp; if (np > L0 + 9) dPerp = L0 + 9 - perp;
+        const cx = -f.ux * along + f.nx * dPerp, cy = -f.uy * along + f.ny * dPerp, ws = wh.w / (wh.w + an.w), as = an.w / (wh.w + an.w);
+        wh.x += cx * ws; wh.y += cy * ws; an.x -= cx * as; an.y -= cy * as;
+      }
+      // ground
+      for (let i = 0; i < 4; i++) {
+        const p = P[i], r = i < 2 ? R : 7, n = gN(p.x), d = (p.y - gH(p.x)) * n[1];
+        if (d < r) { p.x += n[0] * (r - d); p.y += n[1] * (r - d); if (i < 2) { car.con[i] = true; nrm[i] = n; } }
+      }
+    }
+    // suspension damping along the car's down axis
+    for (let i = 0; i < 2; i++) {
+      const wh = P[i], an = P[2 + i], rv = ((wh.x - wh.px) - (an.x - an.px)) * fr.nx + ((wh.y - wh.py) - (an.y - an.py)) * fr.ny, k = rv * K.damp;
+      wh.px += fr.nx * k * .5; wh.py += fr.ny * k * .5; an.px -= fr.nx * k * .5; an.py -= fr.ny * k * .5;
+    }
+    // tyre contact: friction pulls the ground speed toward the wheel's spin and back
+    for (let i = 0; i < 2; i++) {
+      if (!car.con[i]) continue;
+      const p = P[i], n = nrm[i], tx = n[1], ty = -n[0];
+      let vx = p.x - p.px, vy = p.y - p.py; const vt = vx * tx + vy * ty, vn = vx * n[0] + vy * n[1];
+      const slip = vt - car.om[i] * R * h, d = slip * K.grip;
+      const vt2 = vt - d * .65; car.om[i] += d * .35 / (R * h) * .5;
+      const vn2 = vn > 0 ? vn : -vn * .05;
+      vx = tx * vt2 + n[0] * vn2; vy = ty * vt2 + n[1] * vn2;
+      p.px = p.x - vx; p.py = p.y - vy;
+      if (Math.abs(slip) > 1.2 && Math.random() < .3) parts.push({ x: p.x - tx * 10, y: p.y - R + 2, vx: -tx * rnd(40, 120), vy: rnd(30, 90), life: .5, max: .5, r: rnd(3, 6), col: STG.dirt });
+    }
+    for (let i = 0; i < 2; i++) car.ang[i] -= car.om[i] * h;
+  }
+  function headPos() { const f = frameVec(), mx = (P[2].x + P[3].x) / 2, my = (P[2].y + P[3].y) / 2; return [mx - f.nx * 30 - f.ux * 4, my - f.ny * 30 - f.uy * 4]; }
+
+  // ---- input: pedals on screen, arrow keys or A/D at the PC
+  const pg = $('gas'), pb = $('brake');
+  const setGas = v => { gas = v; pg.classList.toggle('on', v); }, setBrake = v => { brake = v; pb.classList.toggle('on', v); };
+  for (const [el, fn] of [[pg, setGas], [pb, setBrake]]) {
+    el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} fn(true); try { ac().resume(); } catch (_) {} });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => fn(false));
+  }
+  addEventListener('keydown', e => {
+    if (e.repeat) return;
+    if (['ArrowRight', 'd', 'D', 'ArrowUp', 'w', 'W'].includes(e.key)) { e.preventDefault(); setGas(true); }
+    else if (['ArrowLeft', 'a', 'A', 'ArrowDown', 's', 'S'].includes(e.key)) { e.preventDefault(); setBrake(true); }
+    else if (e.key === 'Escape' || e.key === 'p') togglePause();
+  });
+  addEventListener('keyup', e => {
+    if (['ArrowRight', 'd', 'D', 'ArrowUp', 'w', 'W'].includes(e.key)) setGas(false);
+    else if (['ArrowLeft', 'a', 'A', 'ArrowDown', 's', 'S'].includes(e.key)) setBrake(false);
+  });
+
+  function float(x, y, txt, col = '#fff') { floats.push({ x, y, txt, col, life: 1.2 }); }
+  function update(dt) {
+    T += dt;
+    acc += dt; let n = 0;
+    while (acc >= HSTEP && n < 6) { step(); acc -= HSTEP; n++; }
+    if (n === 6) acc = 0;
+    const mx = (P[2].x + P[3].x) / 2, my = (P[2].y + P[3].y) / 2, fr = frameVec(), ang = Math.atan2(fr.uy, fr.ux), grounded = car.con[0] || car.con[1];
+    if (!car.dead) {
+      fuel = Math.max(0, fuel - dt * (3.2 + (gas ? 2.6 : 0)));
+      maxX = Math.max(maxX, mx);
+      // air time and flips
+      let da = ang - car.lastA; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2; car.lastA = ang;
+      if (!grounded) { car.air += dt; car.rot += da; }
+      else {
+        if (car.air > .9) { const b = Math.round(car.air * 6); gemsRun += b; float(mx, my + 70, `Sprung +${b}`, '#e8fbff'); snd(700, .15, 'triangle', .04, 1050); }
+        const fl = Math.floor((Math.abs(car.rot) + .5) / (Math.PI * 2));
+        if (fl > 0) { flips += fl; gemsRun += 40 * fl; float(mx, my + 100, (fl > 1 ? fl + 'x ' : '') + 'Salto! +' + 40 * fl, '#ffe58a'); [660, 880, 1320].forEach((f, i) => snd(f, .15, 'square', .03, 0, i * .08)); }
+        car.air = 0; car.rot = 0;
+      }
+      // head on the ground ends the run
+      const hp = headPos(), hn = gN(hp[0]);
+      if ((hp[1] - gH(hp[0])) * hn[1] < 11) { car.dead = true; why = 'head'; snd(180, .5, 'sawtooth', .06, 60); for (let i = 0; i < 16; i++) parts.push({ x: hp[0], y: hp[1], vx: rnd(-160, 160), vy: rnd(40, 240), life: .7, max: .7, r: rnd(2, 5), col: '#ffd166' }); }
+      // out of fuel: wait until the car stands still
+      const sp = Math.hypot(P[2].x - P[2].px, P[2].y - P[2].py) / HSTEP;
+      if (fuel <= 0) { stillT = sp < 12 ? stillT + dt : 0; if (stillT > 1.4) { car.dead = true; why = 'fuel'; } }
+      // pickups
+      for (const g of gems) {
+        if (g.got) continue;
+        const gy = gH(g.x) + 30;
+        if (Math.hypot(g.x - mx, gy - my) < 40 || Math.hypot(g.x - P[0].x, gy - P[0].y) < 26 || Math.hypot(g.x - P[1].x, gy - P[1].y) < 26) { g.got = true; gemsRun += g.v; snd(g.v >= 10 ? 1500 : 1200, .08, 'sine', .04); if (g.v >= 10) float(g.x, gy + 30, '+' + g.v, g.v === 50 ? '#ffd166' : '#ff9ce8'); }
+      }
+      for (const k of cans) {
+        if (k.got) continue;
+        const ky = gH(k.x) + 26;
+        if (Math.abs(k.x - mx) < 50 && Math.abs(ky - my) < 80) { k.got = true; fuel = fuelMax; float(k.x, ky + 50, 'Tank voll!', '#c8ffb0'); snd(520, .12, 'triangle', .05, 780); snd(780, .2, 'triangle', .05, 1040, .1); }
+      }
+      spawn();
+      gems = gems.filter(g => g.x > camX - W / S); cans = cans.filter(k => k.x > camX - W / S);
+      engine(st === 'run', 45 + Math.abs(car.om[0]) * 2.6 + (gas && fuel > 0 ? 25 : 0), gas && fuel > 0 ? .035 : .018);
+      if (gas && fuel > 0 && Math.random() < dt * 14) parts.push({ x: P[2].x - fr.ux * 8, y: P[2].y - fr.uy * 8 + 4, vx: -fr.ux * 60 - 20, vy: 30, life: .6, max: .6, r: rnd(3, 6), col: 'rgba(120,120,130,.5)' });
+    } else {
+      engine(false); deadT += dt;
+      if (deadT > (why === 'head' ? 1.3 : .3) && $('over').hidden && st === 'run') gameOver();
+    }
+    for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 200 * dt; }
+    parts = parts.filter(p => p.life > 0);
+    for (const f of floats) { f.life -= dt; f.y += 40 * dt; } floats = floats.filter(f => f.life > 0);
+    const vx = (P[2].x - P[2].px) / HSTEP;
+    camX += ((mx + clamp(vx * .35, -60, 200) + 80) - camX) * Math.min(1, dt * 3);
+    camY += ((my + 50) - camY) * Math.min(1, dt * 4);
+    $('dist').textContent = Math.floor((maxX - 120) / M); $('gems').textContent = gemsRun;
+  }
+
+  // ---- drawing
+  const sx = x => (x - camX) * S + W / 2, sy = y => H * .5 - (y - camY) * S;
+  function drawSky() {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, STG.sky[0]); g.addColorStop(1, STG.sky[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (STG === STAGES.mond) {
+      c.fillStyle = '#fff'; for (let k = 0; k < 70; k++) { const x = ((k * 173 - camX * .02) % W + W) % W; c.globalAlpha = .4 + (k % 3) * .2; c.fillRect(x, (k * 67) % (H * .7), 2, 2); } c.globalAlpha = 1;
+      c.fillStyle = '#3f8fe0'; c.beginPath(); c.arc(W * .8, H * .18, 34, 0, 7); c.fill(); c.fillStyle = '#4fbf5f'; c.beginPath(); c.arc(W * .8 - 8, H * .18 - 6, 12, 0, 7); c.arc(W * .8 + 12, H * .18 + 10, 8, 0, 7); c.fill();
+    } else { c.fillStyle = STG === STAGES.wueste ? 'rgba(255,240,200,.9)' : 'rgba(255,250,220,.9)'; c.beginPath(); c.arc(W * .8, H * .16, 30, 0, 7); c.fill(); }
+    for (const [par, base, amp, col, f1] of [[.1, .55, 90, STG.hill[0], .004], [.25, .68, 70, STG.hill[1], .007]]) {
+      c.fillStyle = col; c.beginPath(); c.moveTo(0, H);
+      for (let x = 0; x <= W + 10; x += 10) { const wx = x + camX * par; c.lineTo(x, H * base - (Math.sin(wx * f1) * .6 + Math.sin(wx * f1 * 2.7 + 1) * .4) * amp - (camY - 60) * S * par * .3); }
+      c.lineTo(W, H); c.fill();
+    }
+  }
+  function drawGround() {
+    const x0 = camX - W / 2 / S - 20, x1 = camX + W / 2 / S + 20, st2 = Math.max(4, 6 / S);
+    c.fillStyle = STG.dirt; c.beginPath(); c.moveTo(sx(x0), H + 10);
+    for (let x = x0; x <= x1; x += st2) c.lineTo(sx(x), sy(gH(x)));
+    c.lineTo(sx(x1), H + 10); c.fill();
+    c.fillStyle = STG.dot;
+    for (let x = Math.floor(x0 / 60) * 60; x < x1; x += 60) for (let k = 1; k < 6; k++) { const yy = gH(x + k * 9) - k * 34 - 18; if (sy(yy) < H + 10) { c.beginPath(); c.arc(sx(x + (k % 2) * 28), sy(yy), 5 * S, 0, 7); c.fill(); } }
+    c.lineJoin = 'round';
+    for (const [w, col, off] of [[14, STG.top, 0], [5, STG.top2, 3]]) {
+      c.strokeStyle = col; c.lineWidth = w * S; c.beginPath();
+      for (let x = x0; x <= x1; x += st2) c[x === x0 ? 'moveTo' : 'lineTo'](sx(x), sy(gH(x) - off) + w * S / 2 - 2);
+      c.stroke();
+    }
+    // distance signs and the record flag
+    for (let m = Math.ceil((x0 - 120) / M / 100) * 100; m * M + 120 < x1; m += 100) {
+      if (m <= 0) continue; const x = m * M + 120, y = gH(x);
+      c.fillStyle = '#6b4a2e'; c.fillRect(sx(x) - 2 * S, sy(y + 52), 4 * S, 52 * S);
+      c.fillStyle = '#fffaf0'; c.strokeStyle = '#1b2440'; c.lineWidth = 2; c.beginPath(); c.roundRect(sx(x) - 24 * S, sy(y + 68), 48 * S, 20 * S, 5 * S); c.fill(); c.stroke();
+      c.fillStyle = '#1b2440'; c.font = `800 ${12 * S}px "Nunito Sans", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(m + ' m', sx(x), sy(y + 58));
+    }
+    const best = (save.best[save.stage] || 0) * M + 120;
+    if (best > 200 && best > x0 && best < x1) {
+      const y = gH(best); c.fillStyle = '#1b2440'; c.fillRect(sx(best) - 2, sy(y + 90), 4, 90 * S);
+      c.fillStyle = '#e8434b'; c.beginPath(); c.moveTo(sx(best) + 2, sy(y + 90)); c.lineTo(sx(best) + 44 * S, sy(y + 80)); c.lineTo(sx(best) + 2, sy(y + 70)); c.fill();
+      c.fillStyle = '#fff'; c.font = `800 ${11 * S}px "Nunito Sans", sans-serif`; c.textAlign = 'left'; c.fillText('Rekord', sx(best) + 6, sy(y + 96));
+    }
+  }
+  function hexP(x, y, r, rot = 0) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = rot + Math.PI / 6 + i * Math.PI / 3; c[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); } c.closePath(); }
+  function drawPickups() {
+    for (const g of gems) {
+      if (g.got) continue; const x = sx(g.x), y = sy(gH(g.x) + 30 + Math.sin(T * 3 + g.x) * 3); if (x < -30 || x > W + 30) continue;
+      const k = Math.abs(Math.cos(T * 3 + g.x * .02)) * .7 + .3, r = (g.v === 50 ? 14 : g.v === 10 ? 11 : 9) * S;
+      c.save(); c.translate(x, y); c.scale(k, 1); hexP(0, 0, r); c.fillStyle = g.v === 50 ? '#ffc531' : g.v === 10 ? '#ff7ad9' : '#5ef0ff'; c.fill();
+      c.strokeStyle = g.v === 50 ? '#b8860b' : g.v === 10 ? '#b03a8f' : '#1a8fb0'; c.lineWidth = 2; c.stroke(); c.restore();
+    }
+    for (const k of cans) {
+      if (k.got) continue; const x = sx(k.x), y = sy(gH(k.x) + 26); if (x < -40 || x > W + 40) continue;
+      c.save(); c.translate(x, y); c.scale(S, S);
+      c.fillStyle = '#e8434b'; c.strokeStyle = '#1b2440'; c.lineWidth = 2.5; c.beginPath(); c.roundRect(-13, -17, 26, 34, 5); c.fill(); c.stroke();
+      c.fillStyle = '#1b2440'; c.fillRect(4, -23, 8, 7); c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(-7, -8); c.lineTo(7, 8); c.moveTo(7, -8); c.lineTo(-7, 8); c.stroke();
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,.85)'; c.font = `800 ${11 * S}px "Nunito Sans", sans-serif`; c.textAlign = 'center'; c.fillText('Sprit', x, y - 26 * S);
+    }
+  }
+  function drawCar() {
+    const f = frameVec(), mx = (P[2].x + P[3].x) / 2, my = (P[2].y + P[3].y) / 2, ang = Math.atan2(f.uy, f.ux);
+    // struts
+    c.strokeStyle = '#2b2f3a'; c.lineWidth = 6 * S; c.lineCap = 'round';
+    for (let i = 0; i < 2; i++) { c.beginPath(); c.moveTo(sx(P[2 + i].x), sy(P[2 + i].y)); c.lineTo(sx(P[i].x), sy(P[i].y)); c.stroke(); }
+    // body in car space (x forward, y up), drawn with a flipped y axis
+    c.save(); c.translate(sx(mx), sy(my)); c.rotate(-ang); c.scale(S, -S);
+    c.fillStyle = '#e8434b'; c.strokeStyle = '#1b2440'; c.lineWidth = 3; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(-44, -8); c.lineTo(44, -8); c.lineTo(48, 4); c.lineTo(40, 14); c.lineTo(14, 16); c.lineTo(6, 26); c.lineTo(-34, 26); c.lineTo(-44, 14); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#bfe6ff'; c.beginPath(); c.moveTo(2, 15); c.lineTo(10, 15); c.lineTo(4, 23); c.lineTo(-2, 23); c.closePath(); c.fill();
+    c.fillStyle = '#ffc531'; c.fillRect(38, 2, 8, 6);
+    c.fillStyle = '#1b2440'; c.fillRect(-46, -12, 10, 6); c.fillRect(36, -12, 10, 6);
+    c.strokeStyle = '#1b2440'; c.lineWidth = 4; c.beginPath(); c.moveTo(-30, 26); c.lineTo(-26, 50); c.lineTo(-4, 50); c.lineTo(0, 26); c.stroke();   // roll bar
+    c.restore();
+    // Kohly's head with a helmet, on the seat behind the roll bar
+    const hp = headPos(), hx = sx(hp[0]), hy = sy(hp[1]), r = 13 * S;
+    c.save(); c.translate(hx, hy); c.rotate(-ang);
+    hexP(0, 0, r); c.fillStyle = '#2b2f3a'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#4a5163'; c.stroke();
+    c.fillStyle = '#ffc531'; c.beginPath(); c.arc(0, -r * .25, r * 1.02, Math.PI * 1.02, Math.PI * 1.98); c.closePath(); c.fill(); c.strokeStyle = '#1b2440'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#e8434b'; c.fillRect(-r * .15, -r * 1.26, r * .3, r);
+    const dead = car.dead && why === 'head';
+    c.fillStyle = '#fff'; for (const ex of [-.28, .32]) { c.beginPath(); c.ellipse(ex * r, .05 * r, .16 * r, .2 * r, 0, 0, 7); c.fill(); }
+    c.fillStyle = '#0b1426'; for (const ex of [-.24, .36]) { c.beginPath(); c.arc(ex * r, .08 * r, .08 * r, 0, 7); c.fill(); }
+    c.strokeStyle = '#fff'; c.lineWidth = r * .09; c.beginPath(); if (dead) c.arc(0, .55 * r, .2 * r, 1.15 * Math.PI, 1.85 * Math.PI); else c.arc(0, .3 * r, .22 * r, .15 * Math.PI, .85 * Math.PI); c.stroke();
+    c.restore();
+    // wheels
+    for (let i = 0; i < 2; i++) {
+      const x = sx(P[i].x), y = sy(P[i].y), rr = R * S;
+      c.fillStyle = '#1d1f26'; c.beginPath(); c.arc(x, y, rr, 0, 7); c.fill();
+      c.strokeStyle = '#3a3d48'; c.lineWidth = 3 * S; c.setLineDash([4 * S, 4 * S]); c.beginPath(); c.arc(x, y, rr - 2 * S, -car.ang[i], -car.ang[i] + 6.28); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#c9ced8'; c.beginPath(); c.arc(x, y, rr * .5, 0, 7); c.fill();
+      c.strokeStyle = '#1b2440'; c.lineWidth = 2 * S; c.beginPath(); for (let k = 0; k < 3; k++) { const a = -car.ang[i] + k * 2.094; c.moveTo(x, y); c.lineTo(x + Math.cos(a) * rr * .5, y + Math.sin(a) * rr * .5); } c.stroke();
+    }
+  }
+  function draw() {
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawSky(); drawGround(); drawPickups();
+    if (P) drawCar();
+    for (const p of parts) { c.globalAlpha = Math.max(0, p.life / p.max); c.fillStyle = p.col; c.beginPath(); c.arc(sx(p.x), sy(p.y), p.r * S, 0, 7); c.fill(); }
+    c.globalAlpha = 1;
+    c.font = '400 20px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    for (const f of floats) { c.globalAlpha = Math.min(1, f.life * 2); c.lineWidth = 4; c.strokeStyle = '#1b2440'; c.strokeText(f.txt, sx(f.x), sy(f.y)); c.fillStyle = f.col; c.fillText(f.txt, sx(f.x), sy(f.y)); }
+    c.globalAlpha = 1;
+    if (st === 'run') {
+      // fuel gauge under the status bar
+      const hb = document.querySelector('.hud').getBoundingClientRect().bottom, x = 16, y = hb + 8, w = Math.min(200, W * .45), k = fuel / fuelMax;
+      c.fillStyle = 'rgba(255,250,240,.92)'; c.strokeStyle = '#1b2440'; c.lineWidth = 2; c.beginPath(); c.roundRect(x, y, w, 24, 12); c.fill(); c.stroke();
+      c.fillStyle = k < .25 ? (T % .6 < .3 ? '#e8434b' : '#ff8a8a') : k < .5 ? '#ffc531' : '#2fb67a'; c.beginPath(); c.roundRect(x + 30, y + 6, (w - 38) * k, 12, 6); c.fill();
+      c.fillStyle = '#1b2440'; c.font = '800 12px "Nunito Sans", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('⛽', x + 8, y + 12);
+      if (fuel <= 0 && !car.dead) { c.textAlign = 'center'; c.font = '400 24px "Lilita One", sans-serif'; c.lineWidth = 5; c.strokeStyle = '#1b2440'; c.strokeText('Tank leer!', W / 2, H * .3); c.fillStyle = '#ff8a8a'; c.fillText('Tank leer!', W / 2, H * .3); }
+      if (T < 4) { c.globalAlpha = Math.min(1, 4 - T); c.textAlign = 'center'; c.font = '800 15px "Nunito Sans", sans-serif'; c.fillStyle = '#1b2440'; c.fillText(STG.n + ' · rechts Gas, links Bremse', W / 2, H * .3); c.globalAlpha = 1; }
+    }
+  }
+
+  // ---- flow, garage
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(.033, (now - last) / 1000); last = now;
+    if (st === 'run') update(dt);
+    else if (st === 'menu') { T += dt; camX += 30 * dt; }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  function start() {
+    reset(); st = 'run'; setGas(false); setBrake(false);
+    $('start').hidden = true; $('over').hidden = true; $('paused').hidden = true; last = performance.now();
+    try { ac().resume(); } catch (e) {}
+  }
+  function gameOver() {
+    st = 'over'; engine(false);
+    const m = Math.floor((maxX - 120) / M), prev = save.best[save.stage] || 0, rec = m > prev;
+    save.best[save.stage] = Math.max(prev, m); save.bank += gemsRun; save.runs++; persist();
+    $('ovT').textContent = why === 'head' ? 'Autsch!' : 'Tank leer!';
+    $('ovWhy').textContent = why === 'head' ? 'Kohly ist auf dem Kopf gelandet. Gib in der Luft weniger Gas oder tipp auf die Bremse, dann kippt der Wagen nach vorn.' : 'Ohne Sprit geht es nicht weiter. Mit einem größeren Tank kommst du weiter.';
+    $('oM').textContent = m; $('oBest').textContent = save.best[save.stage]; $('oG').textContent = gemsRun; $('oF').textContent = flips; $('oNew').hidden = !rec;
+    $('over').hidden = false;
+  }
+  function togglePause() {
+    if (st === 'run') { st = 'paused'; engine(false); setGas(false); setBrake(false); $('paused').hidden = false; }
+    else if (st === 'paused') { st = 'run'; $('paused').hidden = true; last = performance.now(); }
+  }
+  function menu() { st = 'menu'; engine(false); $('over').hidden = true; $('paused').hidden = true; reset(); renderMenu(); $('start').hidden = false; }
+  function renderMenu() {
+    $('bank').textContent = save.bank; $('bestS').textContent = (save.best[save.stage] || 0) + ' m'; $('runsS').textContent = save.runs;
+    const sb = $('stages'); sb.innerHTML = '';
+    for (const [id, s] of Object.entries(STAGES)) {
+      const own = save.own.includes(id), b = document.createElement('button'); b.type = 'button'; b.className = 'sb' + (save.stage === id ? ' sel' : '') + (own ? '' : ' lock');
+      const i = document.createElement('i'); i.style.background = `linear-gradient(${s.sky[0]}, ${s.sky[1]} 55%, ${s.ico} 56%)`; b.append(i);
+      const t = document.createElement('span'); t.textContent = own ? s.n : '🔒 ' + s.cost; b.append(t);
+      b.setAttribute('aria-label', own ? s.n : `${s.n} freischalten für ${s.cost} Kristalle`);
+      b.disabled = !own && save.bank < s.cost;
+      b.onclick = () => {
+        if (!own) { if (save.bank < s.cost) return; save.bank -= s.cost; save.own.push(id); snd(880, .2, 'triangle', .05, 1320); }
+        save.stage = id; persist(); reset(); renderMenu();
+      };
+      sb.append(b);
+    }
+    const ub = $('ups'); ub.innerHTML = '';
+    for (const [id, [name, desc]] of Object.entries(UPS)) {
+      const lv = save.up[id], row = document.createElement('div'); row.className = 'up';
+      const t = document.createElement('div'); const bn = document.createElement('b'); bn.textContent = name; const sm = document.createElement('small'); sm.textContent = desc; t.append(bn, sm);
+      const dots = document.createElement('div'); dots.className = 'dots'; for (let k = 0; k < 5; k++) { const d = document.createElement('i'); if (k < lv) d.className = 'on'; dots.append(d); }
+      const buy = document.createElement('button'); buy.type = 'button'; buy.className = 'buy';
+      if (lv >= 5) { buy.textContent = 'Max'; buy.disabled = true; }
+      else { const g = document.createElement('i'); g.className = 'gem'; buy.append(g, document.createTextNode(' ' + COST[lv])); buy.disabled = save.bank < COST[lv]; buy.setAttribute('aria-label', `${name} verbessern für ${COST[lv]} Kristalle`); }
+      buy.onclick = () => { if (save.up[id] >= 5 || save.bank < COST[save.up[id]]) return; save.bank -= COST[save.up[id]]; save.up[id]++; persist(); snd(880, .2, 'triangle', .05, 1320); reset(); renderMenu(); };
+      row.append(t, dots, buy); ub.append(row);
+    }
+  }
+  $('go').onclick = start; $('again').onclick = start; $('menu').onclick = menu; $('quit').onclick = menu;
+  $('resume').onclick = togglePause; $('pause').onclick = () => { togglePause(); $('pause').blur(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && st === 'run') togglePause(); });
+  reset(); renderMenu();
+  requestAnimationFrame(frame);
+  window.__berg = { get st() { return st; }, get P() { return P; }, get car() { return car; }, get fuel() { return fuel; }, set fuel(v) { fuel = v; }, get maxX() { return maxX; }, get gemsRun() { return gemsRun; }, get flips() { return flips; }, frameVec, setGas, setBrake, start, save, gH };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kohly Stapel</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+/* Layout: status bar on top, canvas with the 10x20 well plus a side column (Halten, Nächste, Kohly),
+   touch button row at the bottom. Cards for start / pause / game over. */
+:root {
+  --ink: #1b2440; --paper: #fffaf0; --muted: #5b6685; --sun: #ffc531; --cyan: #5ef0ff;
+  --f-display: "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --f-body: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: #23204a; color: var(--ink); font-family: var(--f-body); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 6px; align-items: center; padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; z-index: 2; }
+.hud > * { pointer-events: auto; }
+.back, .ib { white-space: nowrap; font: 800 14px var(--f-body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: 7px 10px; text-decoration: none; cursor: pointer; }
+.ib { width: 38px; height: 36px; padding: 0; font-size: 16px; display: grid; place-items: center; }
+.chip { background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; padding: 4px 8px; font-weight: 800; font-variant-numeric: tabular-nums; font-size: 15px; display: flex; gap: 5px; align-items: center; }
+.chip.h { margin-left: auto; }
+.chip.x { background: var(--sun); }
+.pad { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 8px max(16px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-bottom, 0px)); z-index: 2; }
+.pad button { height: 58px; border: 3px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); font: 400 22px var(--f-display); cursor: pointer; touch-action: none; }
+.pad button small { display: block; font: 800 10px var(--f-body); }
+.pad button.on { background: var(--sun); transform: translateY(2px); }
+.card-wrap { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 3; background: rgba(27,36,64,.45); overflow-y: auto; }
+.card { background: var(--paper); border: 3px solid var(--ink); border-radius: 22px; padding: 20px; width: min(350px, 100%); display: grid; gap: 12px; text-align: center; box-shadow: 0 6px 0 rgba(27,36,64,.35); }
+.card h1 { margin: 0; font: 400 clamp(32px, 9vw, 42px)/1 var(--f-display); }
+.card h1 span { color: #ff4f8b; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; color: var(--muted); }
+.ctl div { border: 2px solid #e2e6f0; border-radius: 14px; padding: 7px; }
+.ctl b { display: block; color: var(--ink); font: 400 17px var(--f-display); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { border: 2px solid #e2e6f0; border-radius: 14px; padding: 8px; display: grid; gap: 2px; }
+.stat b { font: 400 26px var(--f-display); font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.new { color: #d9532b; font-weight: 800; }
+.btn { font: 400 22px var(--f-display); border: 3px solid var(--ink); border-radius: 16px; padding: 10px 14px; background: var(--sun); color: var(--ink); cursor: pointer; }
+.btn.ghost { background: #fff; font: 800 15px var(--f-body); padding: 9px 12px; }
+.lv { display: flex; gap: 6px; justify-content: center; }
+.lv button { width: 46px; height: 40px; border: 2px solid #e2e6f0; border-radius: 12px; background: #fff; font: 400 18px var(--f-display); color: var(--muted); cursor: pointer; }
+.lv button.sel { border-color: var(--ink); background: #fff3c4; color: var(--ink); }
+.btn:focus-visible, .ib:focus-visible, .back:focus-visible, .pad button:focus-visible, .lv button:focus-visible { outline: 3px solid #2f8ad8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Kohly Stapel Spielfeld"></canvas>
+<div class="hud">
+  <a class="back" href="index.html">&#8249; Spiele</a>
+  <div class="chip h" title="Punkte"><span id="score">0</span></div>
+  <div class="chip x" title="Level">Lv <span id="lvl">1</span></div>
+  <button class="ib" id="snd" type="button" aria-label="Ton an oder aus">&#128266;</button>
+  <button class="ib" id="pause" type="button" aria-label="Pause">&#10074;&#10074;</button>
+</div>
+<div class="pad" id="pad">
+  <button type="button" data-k="hold" aria-label="Halten">&#8645;<small>Halten</small></button>
+  <button type="button" data-k="left" aria-label="Links">&#9664;<small>Links</small></button>
+  <button type="button" data-k="right" aria-label="Rechts">&#9654;<small>Rechts</small></button>
+  <button type="button" data-k="rot" aria-label="Drehen">&#10227;<small>Drehen</small></button>
+  <button type="button" data-k="soft" aria-label="Runter">&#9660;<small>Runter</small></button>
+  <button type="button" data-k="drop" aria-label="Fallen lassen">&#10515;<small>Fallen</small></button>
+</div>
+
+<div class="card-wrap" id="start">
+  <div class="card">
+    <h1>Kohly <span>Stapel</span></h1>
+    <p>Bunte Blöcke fallen herunter. Dreh und schieb sie so, dass volle Reihen entstehen. Volle Reihen verschwinden, und mehrere auf einmal geben viel mehr Punkte.</p>
+    <div class="ctl">
+      <div><b>Tippen</b>drehen</div>
+      <div><b>Ziehen &#8592; &#8594;</b>schieben</div>
+      <div><b>Schnell runter wischen</b>fallen lassen</div>
+      <div><b>Hoch wischen</b>Block halten</div>
+    </div>
+    <p style="font-size:13px">Unten gibt es dieselben Knöpfe zum Antippen. Am PC: Pfeiltasten, Leertaste und C.</p>
+    <div class="sub" style="font-weight:800;font-size:14px">Start-Level</div>
+    <div class="lv" id="lvSel"></div>
+    <div class="stats"><div class="stat"><small>Rekord</small><b id="bestS">0</b></div><div class="stat"><small>Meiste Reihen</small><b id="bestL">0</b></div></div>
+    <button class="btn" id="go" type="button">Los geht's!</button>
+  </div>
+</div>
+<div class="card-wrap" id="paused" hidden>
+  <div class="card"><h1>Pause</h1><button class="btn" id="resume" type="button">Weiter</button><button class="btn ghost" id="quit" type="button">Zum Menü</button></div>
+</div>
+<div class="card-wrap" id="over" hidden>
+  <div class="card">
+    <h1>Bis oben voll!</h1>
+    <div class="stats">
+      <div class="stat"><small>Punkte</small><b id="oScore">0</b></div>
+      <div class="stat"><small>Rekord</small><b id="oBest">0</b></div>
+      <div class="stat"><small>Reihen</small><b id="oL">0</b></div>
+      <div class="stat"><small>Level</small><b id="oLv">1</b></div>
+    </div>
+    <p class="new" id="oNew" hidden>Neuer Rekord!</p>
+    <button class="btn" id="again" type="button">Nochmal</button>
+    <button class="btn ghost" id="menu" type="button">Zum Menü</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('c'), c = cv.getContext('2d');
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  const SAVE = 'kohly-stapel-v1', MUTE = 'kohly-stapel-mute';
+  const save = { best: 0, lines: 0, start: 1 };
+  try { Object.assign(save, JSON.parse(store.get(SAVE) || '{}')); } catch (e) {}
+  const persist = () => store.set(SAVE, JSON.stringify(save));
+
+  let AC = null, muted = store.get(MUTE) === '1';
+  function snd(f, d = .1, type = 'square', v = .04, to = 0) {
+    if (muted) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime;
+      o.type = type; o.frequency.setValueAtTime(f, n); if (to) o.frequency.exponentialRampToValueAtTime(to, n + d);
+      g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0001, n + d);
+      o.connect(g).connect(AC.destination); o.start(n); o.stop(n + d + .02);
+    } catch (e) {}
+  }
+  const sndBtn = $('snd');
+  const sndIcon = () => { sndBtn.innerHTML = muted ? '&#128264;' : '&#128266;'; };
+  sndIcon();
+  sndBtn.onclick = () => { muted = !muted; store.set(MUTE, muted ? '1' : '0'); sndIcon(); sndBtn.blur(); };
+
+  // ---- pieces: 4x4 boxes, rotation states computed by turning the matrix
+  const COLS = 10, ROWS = 20, HID = 2;   // two hidden rows above the visible well
+  const SHAPES = {
+    I: ['....', 'XXXX', '....', '....'], O: ['XX', 'XX'], T: ['.X.', 'XXX', '...'],
+    S: ['.XX', 'XX.', '...'], Z: ['XX.', '.XX', '...'], J: ['X..', 'XXX', '...'], L: ['..X', 'XXX', '...'],
+  };
+  const COLOR = { I: '#4fd8ff', O: '#ffd23f', T: '#b77bff', S: '#5ee07a', Z: '#ff5d73', J: '#4f7dff', L: '#ff9a3c' };
+  function rotations(rows) {
+    let m = rows.map(r => [...r].map(ch => ch === 'X')); const out = [];
+    for (let k = 0; k < 4; k++) {
+      const cells = []; m.forEach((r, y) => r.forEach((v, x) => v && cells.push([x, y]))); out.push(cells);
+      const n = m.length; m = m.map((r, y) => r.map((_, x) => m[n - 1 - x][y]));
+    }
+    return out;
+  }
+  const ROT = {}; for (const k in SHAPES) ROT[k] = rotations(SHAPES[k]);
+  const KICKS = [[0, 0], [-1, 0], [1, 0], [0, -1], [-2, 0], [2, 0], [-1, -1], [1, -1]];
+
+  let st = 'menu', grid, cur, hold, canHold, queue, bag, score, lines, level, startLv = save.start || 1;
+  let fallT, lockT, lockMoves, clearing, flash = [], parts = [], combo, cheer = 0, lastClear = '';
+  const LINE_PTS = [0, 100, 300, 500, 800];
+  const gravity = () => Math.max(.035, Math.pow(.8 - (level - 1) * .007, level - 1)); // seconds per row
+
+  function nextPiece() {
+    if (!bag.length) { bag = Object.keys(SHAPES); for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } }
+    queue.push(bag.pop());
+    return queue.shift();
+  }
+  function spawn(t) {
+    cur = { t, r: 0, x: t === 'O' ? 4 : 3, y: t === 'I' ? 0 : 1 };
+    fallT = 0; lockT = 0; lockMoves = 0;
+    if (!fits(cur.x, cur.y, cur.r)) { gameOver(); return false; }
+    return true;
+  }
+  const cellsOf = (p, x = p.x, y = p.y, r = p.r) => ROT[p.t][r].map(([cx, cy]) => [x + cx, y + cy]);
+  function fits(x, y, r, p = cur) {
+    for (const [cx, cy] of ROT[p.t][r]) {
+      const gx = x + cx, gy = y + cy;
+      if (gx < 0 || gx >= COLS || gy >= ROWS + HID) return false;
+      if (gy >= 0 && grid[gy][gx]) return false;
+    }
+    return true;
+  }
+  const grounded = () => !fits(cur.x, cur.y + 1, cur.r);
+  function touched() { if (grounded() && lockMoves < 15) { lockT = 0; lockMoves++; } }
+  function move(dx) {
+    if (st !== 'run' || clearing) return false;
+    if (fits(cur.x + dx, cur.y, cur.r)) { cur.x += dx; touched(); snd(260, .03, 'square', .02); return true; }
+    return false;
+  }
+  function rotate(dir = 1) {
+    if (st !== 'run' || clearing || cur.t === 'O') return;
+    const r = (cur.r + dir + 4) % 4;
+    for (const [kx, ky] of KICKS) if (fits(cur.x + kx, cur.y + ky, r)) { cur.x += kx; cur.y += ky; cur.r = r; touched(); snd(520, .05, 'triangle', .04); return; }
+  }
+  function soft() { if (st !== 'run' || clearing) return; if (!grounded()) { cur.y++; score += 1; fallT = 0; } }
+  function hardDrop() {
+    if (st !== 'run' || clearing) return;
+    let d = 0; while (fits(cur.x, cur.y + 1, cur.r)) { cur.y++; d++; }
+    score += d * 2; snd(140, .12, 'square', .05, 70); lock();
+  }
+  function doHold() {
+    if (st !== 'run' || clearing || !canHold) return;
+    const t = cur.t;
+    if (hold) { const h = hold; hold = t; spawn(h); } else { hold = t; spawn(nextPiece()); }
+    canHold = false; snd(400, .06, 'triangle', .04, 600);
+  }
+  const ghostY = () => { let y = cur.y; while (fits(cur.x, y + 1, cur.r)) y++; return y; };
+
+  function lock() {
+    let above = true;
+    for (const [x, y] of cellsOf(cur)) { if (y >= 0) grid[y][x] = cur.t; if (y >= HID) above = false; }
+    if (above) { gameOver(); return; }
+    const full = []; for (let y = 0; y < ROWS + HID; y++) if (grid[y].every(v => v)) full.push(y);
+    canHold = true;
+    if (full.length) {
+      combo++;
+      const pts = LINE_PTS[full.length] * level + (combo > 1 ? 50 * (combo - 1) * level : 0);
+      score += pts; lines += full.length;
+      lastClear = full.length === 4 ? 'VIERER!' : full.length === 3 ? 'Dreier!' : combo > 1 ? `Kombo x${combo}` : '';
+      cheer = full.length >= 3 || combo > 2 ? 1.6 : .8;
+      clearing = .32; flash = full;
+      for (const y of full) for (let x = 0; x < COLS; x++) for (let k = 0; k < 3; k++) parts.push({ x: x + .5, y: y - HID + .5, vx: (Math.random() - .5) * 8, vy: -Math.random() * 7, l: .7, col: COLOR[grid[y][x]] });
+      [523, 659, 784, 1046].slice(0, full.length).forEach((f, i) => setTimeout(() => snd(f, .12, 'triangle', .05), i * 70));
+    } else { combo = 0; snd(180, .05, 'square', .03); spawn(nextPiece()); }
+  }
+  function finishClear() {
+    for (const y of flash) { grid.splice(y, 1); grid.unshift(Array(COLS).fill(null)); }
+    flash = []; clearing = 0;
+    const nl = Math.max(startLv, Math.floor(lines / 10) + 1);
+    if (nl > level) { level = nl; snd(880, .25, 'triangle', .05, 1320); lastClear = 'Level ' + level; cheer = 1.8; }
+    spawn(nextPiece());
+  }
+
+  function newGame() {
+    grid = Array.from({ length: ROWS + HID }, () => Array(COLS).fill(null));
+    queue = []; bag = []; for (let i = 0; i < 3; i++) queue.push(nextPieceRaw());
+    hold = null; canHold = true; score = 0; lines = 0; level = startLv; combo = 0; clearing = 0; flash = []; parts = []; lastClear = '';
+    st = 'run'; spawn(nextPiece());
+    ['start', 'over', 'paused'].forEach(id => $(id).hidden = true);
+  }
+  function nextPieceRaw() {
+    if (!bag.length) { bag = Object.keys(SHAPES); for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } }
+    return bag.pop();
+  }
+  function gameOver() {
+    st = 'over'; snd(300, .5, 'sawtooth', .05, 60);
+    const nb = score > save.best; if (nb) save.best = score; save.lines = Math.max(save.lines, lines); persist();
+    $('oScore').textContent = score; $('oBest').textContent = save.best; $('oL').textContent = lines; $('oLv').textContent = level;
+    $('oNew').hidden = !nb || !score;
+    setTimeout(() => { $('over').hidden = false; }, 600);
+  }
+
+  // ---- layout
+  let W, H, DPR, cs, ox, oy, sx;
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR; c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const top = 62, bottom = 84, side = 86;
+    cs = Math.floor(Math.min((H - top - bottom - 12) / ROWS, (W - 32 - side - 10) / COLS));
+    const fw = cs * COLS, total = fw + 10 + side;
+    ox = Math.floor((W - total) / 2); oy = top + Math.max(0, Math.floor((H - top - bottom - cs * ROWS) / 2) - 4);
+    sx = ox + fw + 10;
+  }
+  addEventListener('resize', resize); resize();
+
+  function block(x, y, s, col, alpha = 1) {
+    c.globalAlpha = alpha;
+    const r = Math.max(2, s * .18);
+    c.fillStyle = col; rr(x + 1, y + 1, s - 2, s - 2, r); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.35)'; rr(x + 3, y + 3, s - 6, (s - 6) * .38, r * .7); c.fill();
+    c.fillStyle = 'rgba(0,0,0,.18)'; rr(x + 3, y + s * .62, s - 6, s * .3, r * .7); c.fill();
+    // small gem glint, the Kohly touch
+    c.fillStyle = 'rgba(255,255,255,.75)'; hex(x + s * .7, y + s * .3, s * .1); c.fill();
+    c.globalAlpha = 1;
+  }
+  function rr(x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+  function hex(x, y, r) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; c.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } c.closePath(); }
+  function kohly(x, y, r, mood) {
+    c.fillStyle = '#2b2f3a'; hex(x, y, r); c.fill();
+    c.strokeStyle = '#4a5063'; c.lineWidth = r * .12; c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(x - r * .32, y - r * .12, r * .2, 0, 7); c.arc(x + r * .32, y - r * .12, r * .2, 0, 7); c.fill();
+    c.fillStyle = '#1b2440'; c.beginPath(); c.arc(x - r * .28, y - r * .1, r * .1, 0, 7); c.arc(x + r * .36, y - r * .1, r * .1, 0, 7); c.fill();
+    c.strokeStyle = '#ff9db8'; c.lineWidth = r * .1; c.lineCap = 'round'; c.beginPath();
+    if (mood > 0) c.arc(x, y + r * .2, r * .3, .2, Math.PI - .2); else c.arc(x, y + r * .45, r * .22, Math.PI + .5, -.5);
+    c.stroke();
+  }
+  function mini(t, x, y, w) {
+    if (!t) return;
+    const cells = ROT[t][0], xs = cells.map(p => p[0]), ys = cells.map(p => p[1]);
+    const bw = Math.max(...xs) - Math.min(...xs) + 1, bh = Math.max(...ys) - Math.min(...ys) + 1;
+    const s = Math.min(w / 4.4, 18), px = x + (w - bw * s) / 2 - Math.min(...xs) * s, py = y + (w * .6 - bh * s) / 2 - Math.min(...ys) * s;
+    for (const [cx, cy] of cells) block(px + cx * s, py + cy * s, s, COLOR[t]);
+  }
+
+  function draw(t) {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2c2860'); g.addColorStop(1, '#171533');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // floating background hexes
+    c.fillStyle = 'rgba(255,255,255,.04)';
+    for (let i = 0; i < 14; i++) { hex((i * 97) % W, (i * 173 + t * 12 * (1 + i % 3)) % (H + 80) - 40, 18 + (i % 4) * 10); c.fill(); }
+    // well
+    const fw = cs * COLS, fh = cs * ROWS;
+    c.fillStyle = 'rgba(10,10,30,.55)'; rr(ox - 4, oy - 4, fw + 8, fh + 8, 10); c.fill();
+    c.strokeStyle = '#fffaf0'; c.lineWidth = 3; c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.05)'; c.lineWidth = 1;
+    for (let x = 1; x < COLS; x++) { c.beginPath(); c.moveTo(ox + x * cs, oy); c.lineTo(ox + x * cs, oy + fh); c.stroke(); }
+    for (let y = 1; y < ROWS; y++) { c.beginPath(); c.moveTo(ox, oy + y * cs); c.lineTo(ox + fw, oy + y * cs); c.stroke(); }
+    if (grid) {
+      for (let y = HID; y < ROWS + HID; y++) for (let x = 0; x < COLS; x++) {
+        const v = grid[y][x]; if (!v) continue;
+        if (flash.includes(y)) { const k = clearing / .32; block(ox + x * cs, oy + (y - HID) * cs, cs, '#ffffff', .4 + .6 * k); }
+        else block(ox + x * cs, oy + (y - HID) * cs, cs, COLOR[v]);
+      }
+      if (st === 'run' && !clearing && cur) {
+        const gy = ghostY();
+        c.strokeStyle = COLOR[cur.t]; c.lineWidth = 2; c.globalAlpha = .55;
+        for (const [x, y] of cellsOf(cur, cur.x, gy)) if (y >= HID) { rr(ox + x * cs + 2, oy + (y - HID) * cs + 2, cs - 4, cs - 4, cs * .16); c.stroke(); }
+        c.globalAlpha = 1;
+        c.save(); c.beginPath(); c.rect(ox, oy, fw, fh); c.clip();
+        for (const [x, y] of cellsOf(cur)) block(ox + x * cs, oy + (y - HID) * cs, cs, COLOR[cur.t]);
+        c.restore();
+      }
+    }
+    for (const p of parts) { c.globalAlpha = Math.max(0, p.l / .7); c.fillStyle = p.col; c.fillRect(ox + p.x * cs - 3, oy + p.y * cs - 3, 6, 6); }
+    c.globalAlpha = 1;
+    // side column
+    const sw = W - sx - Math.max(6, ox), bw = Math.min(86, sw);
+    const box = (y, h, label) => {
+      c.fillStyle = 'rgba(255,250,240,.95)'; rr(sx, y, bw, h, 12); c.fill(); c.strokeStyle = '#1b2440'; c.lineWidth = 2; c.stroke();
+      c.fillStyle = '#5b6685'; c.font = '800 11px "Nunito Sans",sans-serif'; c.textAlign = 'center'; c.fillText(label, sx + bw / 2, y + 15);
+    };
+    box(oy, 74, 'HALTEN'); if (hold) { c.globalAlpha = canHold ? 1 : .4; mini(hold, sx + 4, oy + 22, bw - 8); c.globalAlpha = 1; }
+    box(oy + 84, 168, 'NÄCHSTE');
+    if (queue) queue.slice(0, 3).forEach((q, i) => mini(q, sx + 4, oy + 106 + i * 48, bw - 8));
+    box(oy + 262, 92, 'REIHEN');
+    c.fillStyle = '#1b2440'; c.font = '400 26px "Lilita One",sans-serif'; c.fillText(lines || 0, sx + bw / 2, oy + 50 + 262 - 4);
+    c.fillStyle = '#5b6685'; c.font = '800 11px "Nunito Sans",sans-serif'; c.fillText('noch ' + (10 - (lines || 0) % 10) + ' bis Lv+', sx + bw / 2, oy + 262 + 76);
+    // Kohly cheering
+    const ky = Math.min(oy + 410, oy + cs * ROWS - 40), bounce = cheer > 0 ? Math.abs(Math.sin(t * 14)) * 10 : Math.sin(t * 2) * 2;
+    kohly(sx + bw / 2, ky - bounce, Math.min(30, bw * .34), st === 'over' ? -1 : 1);
+    if (cheer > 0 && lastClear) {
+      c.fillStyle = '#ffc531'; c.font = '400 ' + Math.round(Math.min(26, cs * 1.1)) + 'px "Lilita One",sans-serif'; c.textAlign = 'center';
+      c.strokeStyle = '#1b2440'; c.lineWidth = 4; c.strokeText(lastClear, ox + fw / 2, oy + fh * .4); c.fillText(lastClear, ox + fw / 2, oy + fh * .4);
+    }
+  }
+
+  let last = performance.now(), held = {};
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (st === 'run') {
+      if (clearing) { clearing -= dt; if (clearing <= 0) finishClear(); }
+      else if (cur) {
+        for (const k of ['left', 'right', 'soft']) {
+          const h = held[k]; if (!h) continue;
+          h.t -= dt;
+          if (h.t <= 0) { h.t += k === 'soft' ? .04 : .05; k === 'soft' ? soft() : move(k === 'left' ? -1 : 1); }
+        }
+        if (grounded()) { lockT += dt; if (lockT > .5) lock(); }
+        else { fallT += dt; const gsec = gravity(); while (fallT > gsec && !grounded()) { fallT -= gsec; cur.y++; } if (grounded()) fallT = 0; }
+      }
+    }
+    for (const p of parts) { p.vy += 18 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }
+    parts = parts.filter(p => p.l > 0);
+    cheer = Math.max(0, cheer - dt);
+    $('score').textContent = score || 0; $('lvl').textContent = level || startLv;
+    draw(now / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  // ---- input: buttons with auto-repeat, gestures on the canvas, keyboard
+  function press(k) {
+    if (k === 'left') move(-1); else if (k === 'right') move(1); else if (k === 'rot') rotate(1);
+    else if (k === 'soft') soft(); else if (k === 'drop') hardDrop(); else if (k === 'hold') doHold();
+    if (k === 'left' || k === 'right') held[k] = { t: .17 }; if (k === 'soft') held[k] = { t: .04 };
+  }
+  const release = k => { delete held[k]; };
+  $('pad').querySelectorAll('button').forEach(b => {
+    const k = b.dataset.k;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); press(k); });
+    const up = () => { b.classList.remove('on'); release(k); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+  });
+  let touch = null;
+  cv.addEventListener('pointerdown', e => { if (st !== 'run') return; touch = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, t0: performance.now(), moved: false }; });
+  cv.addEventListener('pointermove', e => {
+    if (!touch || st !== 'run') return;
+    const step = Math.max(18, cs * .9);
+    while (e.clientX - touch.lx > step) { move(1); touch.lx += step; touch.moved = true; }
+    while (touch.lx - e.clientX > step) { move(-1); touch.lx -= step; touch.moved = true; }
+    if (e.clientY - touch.ly > step) { soft(); touch.ly += step; touch.moved = true; touch.soft = true; }
+  });
+  cv.addEventListener('pointerup', e => {
+    if (!touch || st !== 'run') { touch = null; return; }
+    const dy = e.clientY - touch.y0, dx = e.clientX - touch.x0, dtm = performance.now() - touch.t0;
+    if (dy > 60 && dtm < 260 && Math.abs(dy) > Math.abs(dx) * 1.5) hardDrop();
+    else if (dy < -50 && Math.abs(dy) > Math.abs(dx) * 1.5) doHold();
+    else if (!touch.moved && Math.hypot(dx, dy) < 12) rotate(e.clientX < W * .25 ? -1 : 1);
+    touch = null;
+  });
+  const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', ArrowDown: 'soft', ' ': 'drop', c: 'hold', C: 'hold', Shift: 'hold', x: 'rot', z: 'rotL', y: 'rotL' };
+  addEventListener('keydown', e => {
+    const k = KEYS[e.key]; if (!k) { if (e.key === 'p' || e.key === 'Escape') togglePause(); return; }
+    e.preventDefault(); if (e.repeat) return;
+    if (k === 'rotL') rotate(-1); else press(k);
+  });
+  addEventListener('keyup', e => { const k = KEYS[e.key]; if (k) release(k); });
+
+  function togglePause() {
+    if (st === 'run') { st = 'pause'; $('paused').hidden = false; }
+    else if (st === 'pause') { st = 'run'; $('paused').hidden = true; }
+  }
+  $('pause').onclick = () => { togglePause(); $('pause').blur(); };
+  $('resume').onclick = togglePause;
+  const toMenu = () => { st = 'menu'; ['over', 'paused'].forEach(id => $(id).hidden = true); showMenu(); };
+  $('quit').onclick = toMenu; $('menu').onclick = toMenu;
+  $('again').onclick = newGame;
+  $('go').onclick = () => { save.start = startLv; persist(); newGame(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && st === 'run') togglePause(); });
+
+  function showMenu() {
+    $('start').hidden = false; $('bestS').textContent = save.best; $('bestL').textContent = save.lines;
+    const sel = $('lvSel'); sel.innerHTML = '';
+    [1, 3, 5, 8, 10].forEach(n => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.className = n === startLv ? 'sel' : '';
+      b.onclick = () => { startLv = n; showMenu(); }; sel.appendChild(b);
+    });
+  }
+  showMenu();
+  window.__blocks = { get st() { return st; }, get cur() { return cur; }, get grid() { return grid; }, get score() { return score; }, get lines() { return lines; }, get level() { return level; }, move, rotate, hardDrop, doHold, fits, newGame, ROT };
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

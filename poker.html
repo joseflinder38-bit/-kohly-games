@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kohly Poker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+/* Layout: status bar on top, oval table with three bots (left, top, right) and the board in the middle, your seat and the action bar at the bottom. */
+:root {
+  --ink: #1b2440; --paper: #fffaf0; --muted: #5b6685; --sun: #ffc531; --chip: #ffd36b;
+  --f-display: "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --f-body: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { font-family: var(--f-body); color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  background: radial-gradient(circle at 50% 40%, #243a7a, #12163a 65%, #090a1e); }
+.hud { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; z-index: 5;
+  padding: max(10px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px)); }
+.back, .ib { font: 800 14px var(--f-body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: 7px 10px; text-decoration: none; cursor: pointer; }
+.chipb { margin-left: auto; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; padding: 4px 10px; font-weight: 800; font-size: 13px; }
+#felt { position: fixed; border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #1fae8a, #0b6a5a 60%, #064a40); border: 8px solid #3a1d5a;
+  box-shadow: 0 0 0 3px #ff4f9a, 0 0 30px rgba(255,79,154,.45), inset 0 0 40px rgba(0,0,0,.4); }
+#table { position: fixed; inset: 0; }
+.seat { position: absolute; display: grid; justify-items: center; gap: 2px; width: 96px; transform: translateX(-50%); text-align: center; }
+.av { width: 44px; height: 48px; clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); display: grid; place-items: center; font: 400 18px var(--f-display); color: #fff; }
+.seat .nm { font-weight: 800; font-size: 13px; background: rgba(0,0,0,.45); border-radius: 8px; padding: 1px 8px; white-space: nowrap; }
+.seat .ch { font: 400 15px var(--f-display); color: var(--chip); }
+.seat.turn .av { outline: none; box-shadow: none; filter: drop-shadow(0 0 6px #fff); }
+.seat.turn .nm { background: var(--sun); color: var(--ink); }
+.seat.out { opacity: .35; }
+.seat.fold { opacity: .55; }
+.tag { position: absolute; font-weight: 800; font-size: 12px; background: var(--paper); color: var(--ink); border-radius: 8px; padding: 2px 7px; white-space: nowrap; transform: translateX(-50%); }
+.tag.win { background: var(--sun); }
+.bet { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 4px; font: 400 14px var(--f-display); color: var(--chip); text-shadow: 0 1px 0 #000; }
+.bet i, .pot i { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle, #fff 0 28%, #ff4f9a 30% 60%, #fff 62% 70%, #ff4f9a 72%); display: inline-block; }
+.pot { position: absolute; transform: translateX(-50%); font: 400 18px var(--f-display); color: var(--chip); display: flex; gap: 6px; align-items: center; text-shadow: 0 1px 0 #000; }
+.dealer { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--ink); font: 400 13px var(--f-display); display: grid; place-items: center; transform: translate(-50%, -50%); border: 2px solid var(--ink); }
+.mine { position: absolute; transform: translateX(-50%); font-weight: 800; font-size: 14px; color: #fff; background: rgba(0,0,0,.4); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; gap: 8px;
+  padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.ab { font: 400 17px var(--f-display); border: 3px solid var(--ink); border-radius: 14px; padding: 10px 4px; cursor: pointer; color: var(--ink); background: var(--paper); }
+.ab.fold { background: #ff8a94; } .ab.call { background: #8af0c0; } .ab.raise { background: var(--sun); }
+.ab:disabled { opacity: .4; cursor: default; }
+.raisebox { background: rgba(10,12,40,.92); border: 2px solid rgba(255,255,255,.25); border-radius: 14px; padding: 10px; display: grid; gap: 8px; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.presets button { font: 800 13px var(--f-body); border: 2px solid var(--ink); border-radius: 10px; padding: 7px 2px; background: #fff; color: var(--ink); cursor: pointer; }
+.raisebox input { width: 100%; accent-color: var(--sun); touch-action: pan-x; }
+.card-wrap { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 40; background: rgba(5,6,20,.6); overflow-y: auto; touch-action: pan-y; }
+.card { background: var(--paper); color: var(--ink); border: 3px solid var(--ink); border-radius: 22px; padding: 20px; width: min(360px, 100%); display: grid; gap: 12px; text-align: center; box-shadow: 0 6px 0 rgba(0,0,0,.35); }
+.card h1 { margin: 0; font: 400 clamp(32px, 9vw, 42px)/1 var(--f-display); }
+.card h1 span { color: #ff4f9a; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.rules { text-align: left; font-size: 14px; background: #eef2ff; border-radius: 12px; padding: 8px 12px; }
+.rules summary { cursor: pointer; font-weight: 800; }
+.rules ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 2px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { border: 2px solid #e2e6f0; border-radius: 14px; padding: 8px 4px; display: grid; gap: 2px; }
+.stat b { font: 400 22px var(--f-display); }
+.stat small { color: var(--muted); font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.btn { font: 400 22px var(--f-display); border: 3px solid var(--ink); border-radius: 16px; padding: 10px 14px; background: var(--sun); color: var(--ink); cursor: pointer; }
+.btn.ghost { background: #fff; font: 800 15px var(--f-body); padding: 9px 12px; }
+.btn:focus-visible, .ab:focus-visible, .ib:focus-visible, .presets button:focus-visible { outline: 3px solid #2f8ad8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="back" href="index.html">&#8249; Spiele</a>
+  <div class="chipb" id="blinds">Blinds 10/20</div>
+  <button class="ib" id="decks" type="button">Decks</button>
+</div>
+<div id="felt"></div>
+<div id="table" aria-live="polite"></div>
+<div class="bar" id="bar" hidden>
+  <div class="raisebox" id="rbox" hidden>
+    <div class="presets"><button type="button" data-p="min">Min</button><button type="button" data-p="half">½ Pot</button><button type="button" data-p="pot">Pot</button><button type="button" data-p="all">All-in</button></div>
+    <input type="range" id="rng" min="0" max="100" step="1" aria-label="Betrag">
+  </div>
+  <div class="row"><button class="ab fold" id="bFold" type="button">Passen</button><button class="ab call" id="bCall" type="button">Schieben</button><button class="ab raise" id="bRaise" type="button">Erhöhen</button></div>
+</div>
+
+<div class="card-wrap" id="menu">
+  <div class="card">
+    <h1>Kohly <span>Poker</span></h1>
+    <p>Texas Hold'em gegen drei Bots. Jeder startet mit 1.500 Chips, die Blinds steigen alle 6 Hände. Wer am Ende alle Chips hat, gewinnt.</p>
+    <p style="font-size:13px">Nur Spielchips, kein echtes Geld. Für gute Plätze gibt es Münzen für neue Kartendecks.</p>
+    <details class="rules"><summary>Welche Hand schlägt welche?</summary><ol>
+      <li>Royal Flush · Straight Flush</li><li>Vierling</li><li>Full House</li><li>Flush</li><li>Straße</li><li>Drilling</li><li>Zwei Paare</li><li>Paar</li><li>Höchste Karte</li>
+    </ol></details>
+    <div class="stats"><div class="stat"><small>Turniere</small><b id="sT">0</b></div><div class="stat"><small>Siege</small><b id="sW">0</b></div><div class="stat"><small>Beste Hand</small><b id="sB" style="font-size:14px">–</b></div></div>
+    <button class="btn" id="go" type="button">Turnier starten</button>
+    <button class="btn ghost" id="menuDecks" type="button">Kartendecks wählen</button>
+  </div>
+</div>
+<div class="card-wrap" id="over" hidden>
+  <div class="card"><h1 id="oT">Sieg!</h1><p id="oP"></p><p id="oC" style="font-weight:800;color:#1b2440"></p>
+    <button class="btn" id="again" type="button">Neues Turnier</button><button class="btn ghost" id="toMenu" type="button">Menü</button></div>
+</div>
+
+<script src="cards.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const T = $('table'), SAVE = 'kohly-poker-v1';
+  const stats = { t: 0, w: 0, best: -1 };
+  try { Object.assign(stats, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch (e) {}
+  const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(stats)); } catch (e) {} };
+  let AC = null;
+  function snd(f, d = .08, type = 'triangle', v = .035) {
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime;
+      o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0001, n + d); o.connect(g).connect(AC.destination); o.start(n); o.stop(n + d + .02); } catch (e) {}
+  }
+  const fmt = n => Math.round(n).toLocaleString('de-DE');
+
+  // ---- hand evaluation: bigger score = better hand
+  const NAMES = ['Höchste Karte', 'Paar', 'Zwei Paare', 'Drilling', 'Straße', 'Flush', 'Full House', 'Vierling', 'Straight Flush', 'Royal Flush'];
+  function eval5(c) {
+    const r = c.map(x => x.r).sort((a, b) => b - a), flush = c.every(x => x.s === c[0].s);
+    const cnt = {}; r.forEach(v => cnt[v] = (cnt[v] || 0) + 1);
+    const groups = Object.entries(cnt).map(([v, n]) => [n, +v]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+    const uniq = [...new Set(r)];
+    let straight = 0;
+    if (uniq.length === 5) { if (r[0] - r[4] === 4) straight = r[0]; else if (r[0] === 14 && r[1] === 5) straight = 5; }
+    let cat, ks;
+    if (straight && flush) { cat = straight === 14 ? 9 : 8; ks = [straight]; }
+    else if (groups[0][0] === 4) { cat = 7; ks = [groups[0][1], groups[1][1]]; }
+    else if (groups[0][0] === 3 && groups[1][0] === 2) { cat = 6; ks = [groups[0][1], groups[1][1]]; }
+    else if (flush) { cat = 5; ks = r; }
+    else if (straight) { cat = 4; ks = [straight]; }
+    else if (groups[0][0] === 3) { cat = 3; ks = groups.map(g => g[1]); }
+    else if (groups[0][0] === 2 && groups[1][0] === 2) { cat = 2; ks = groups.map(g => g[1]); }
+    else if (groups[0][0] === 2) { cat = 1; ks = groups.map(g => g[1]); }
+    else { cat = 0; ks = r; }
+    let s = cat; for (let i = 0; i < 5; i++) s = s * 15 + (ks[i] || 0);
+    return s;
+  }
+  const COMB = []; for (let a = 0; a < 7; a++) for (let b = a + 1; b < 7; b++) COMB.push([a, b]);
+  function best(cards) {   // 5 to 7 cards
+    if (cards.length === 5) return eval5(cards);
+    let top = 0;
+    if (cards.length === 6) { for (let i = 0; i < 6; i++) { const s = eval5(cards.filter((_, k) => k !== i)); if (s > top) top = s; } return top; }
+    for (const [a, b] of COMB) { const s = eval5(cards.filter((_, k) => k !== a && k !== b)); if (s > top) top = s; }
+    return top;
+  }
+  const catOf = s => Math.floor(s / 15 ** 5);
+  function equity(hole, board, nOpp, iters = 220) {
+    const used = new Set([...hole, ...board].map(c => c.id)), rest = KC.deck().filter(c => !used.has(c.id));
+    let score = 0;
+    for (let it = 0; it < iters; it++) {
+      for (let i = rest.length - 1; i > rest.length - 1 - (nOpp * 2 + 5 - board.length) && i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+      let k = rest.length - 1;
+      const b = board.slice(); while (b.length < 5) b.push(rest[k--]);
+      const me = best([...hole, ...b]);
+      let win = true, tie = 0;
+      for (let o = 0; o < nOpp; o++) { const s = best([rest[k--], rest[k--], ...b]); if (s > me) { win = false; break; } if (s === me) tie++; }
+      if (win) score += 1 / (tie + 1);
+    }
+    return score / iters;
+  }
+
+  // ---- table state
+  const BOTS = [['Kohly', '#2b2f3a', .5, .55], ['Funki', '#ff4f9a', .35, .8], ['Brumm', '#2f7fd0', .65, .35]];   // name, colour, tightness, aggression
+  const LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000]];
+  let P = [], dealer = 0, board, deck, pot, curBet, minRaise, street, handNo, toAct, busy, shown, winners, tagMsg = {}, lastWin = '', running = false;
+  const alive = () => P.filter(p => p.chips > 0 || p.inHand);
+  const inHand = () => P.filter(p => p.inHand && !p.folded);
+  const canAct = p => p.inHand && !p.folded && !p.allIn;
+  const blinds = () => LEVELS[Math.min(LEVELS.length - 1, Math.floor(handNo / 6))];
+  function nextIdx(i, f) { for (let k = 1; k <= 4; k++) { const j = (i + k) % 4; if (f(P[j])) return j; } return -1; }
+
+  function newTournament() {
+    P = [{ name: 'Du', col: '#ffc531', me: true }, ...BOTS.map(([name, col, tight, aggr]) => ({ name, col, tight, aggr }))].map(p => ({ ...p, chips: 1500 }));
+    dealer = Math.floor(Math.random() * 4); handNo = 0; running = true; stats.t++; persist();
+    newHand();
+  }
+  function newHand() {
+    const live = P.filter(p => p.chips > 0);
+    if (!P[0].chips) return endTournament(live.length + 1);
+    if (live.length === 1) return endTournament(1);
+    P.forEach(p => { p.inHand = p.chips > 0; p.folded = false; p.allIn = false; p.bet = 0; p.total = 0; p.acted = false; p.hole = []; p.best = 0; });
+    deck = KC.shuffle(KC.deck()); board = []; pot = 0; street = 0; shown = false; winners = []; tagMsg = {}; lastWin = '';
+    dealer = nextIdx(dealer, p => p.chips > 0);
+    const [sb, bb] = blinds();
+    const heads = live.length === 2;
+    const sbI = heads ? dealer : nextIdx(dealer, p => p.inHand), bbI = nextIdx(sbI, p => p.inHand);
+    pay(P[sbI], sb); pay(P[bbI], bb);
+    tagMsg[sbI] = 'Small Blind'; tagMsg[bbI] = 'Big Blind';
+    curBet = bb; minRaise = bb;
+    for (let r = 0; r < 2; r++) for (const p of P) if (p.inHand) p.hole.push(deck.pop());
+    toAct = nextIdx(bbI, canAct);
+    $('blinds').textContent = `Blinds ${sb}/${bb}`;
+    handNo++; snd(500, .05);
+    render(); setTimeout(step, 500);
+  }
+  function pay(p, amt) {
+    const a = Math.min(amt, p.chips);
+    p.chips -= a; p.bet += a; p.total += a;
+    if (!p.chips) p.allIn = true;
+    return a;
+  }
+  function doAction(i, kind, to) {
+    const p = P[i], call = curBet - p.bet;
+    if (kind === 'fold') { p.folded = true; tagMsg[i] = 'Passt'; snd(200, .06, 'sine'); }
+    else if (kind === 'check') { tagMsg[i] = 'Schiebt'; snd(420, .04, 'sine'); }
+    else if (kind === 'call') { pay(p, call); tagMsg[i] = p.allIn ? 'All-in' : `Geht mit ${fmt(Math.min(call, p.bet))}`; snd(640, .05); }
+    else if (kind === 'raise') {
+      const target = Math.min(to, p.bet + p.chips), raiseBy = target - curBet;
+      pay(p, target - p.bet);
+      if (raiseBy >= minRaise) { minRaise = raiseBy; P.forEach((q, k) => { if (k !== i && canAct(q)) q.acted = false; }); }
+      else P.forEach((q, k) => { if (k !== i && canAct(q) && q.bet < target) q.acted = false; });
+      curBet = Math.max(curBet, target);
+      tagMsg[i] = p.allIn ? 'All-in!' : `Erhöht auf ${fmt(target)}`; snd(820, .08);
+    }
+    p.acted = true;
+    render();
+    setTimeout(step, i === 0 ? 250 : 350);
+  }
+  function roundDone() {
+    const live = inHand();
+    if (live.length <= 1) return true;
+    return P.every(p => !canAct(p) || (p.acted && p.bet === curBet));
+  }
+  function step() {
+    if (!running) return;
+    const live = inHand();
+    if (live.length === 1) return award();
+    if (roundDone()) return nextStreet();
+    const i = P[toAct] && canAct(P[toAct]) && !(P[toAct].acted && P[toAct].bet === curBet) ? toAct : nextIdx(toAct, q => canAct(q) && !(q.acted && q.bet === curBet));
+    toAct = i;
+    render();
+    if (i === 0) return showBar();
+    hideBar();
+    setTimeout(() => botAct(i), 550 + Math.random() * 450);
+  }
+  function nextStreet() {
+    P.forEach(p => { pot += p.bet; p.bet = 0; p.acted = false; });
+    curBet = 0; minRaise = blinds()[1]; tagMsg = {};
+    if (street === 3) return showdown();
+    street++;
+    if (street === 1) board.push(deck.pop(), deck.pop(), deck.pop()); else board.push(deck.pop());
+    snd(700, .05);
+    toAct = nextIdx(dealer, canAct);
+    render();
+    const actors = P.filter(canAct).length;
+    if (actors <= 1) return setTimeout(nextStreet, 900);   // everyone else is all-in: run the board out
+    setTimeout(step, 600);
+  }
+  function award() {
+    P.forEach(p => { pot += p.bet; p.bet = 0; });
+    const w = inHand()[0]; w.chips += pot;
+    winners = [P.indexOf(w)]; lastWin = `${w.name} gewinnt ${fmt(pot)}`; pot = 0;
+    snd(w.me ? 880 : 330, .2);
+    finishHand();
+  }
+  function showdown() {
+    shown = true;
+    const live = inHand();
+    live.forEach(p => p.best = best([...p.hole, ...board]));
+    // side pots by contribution level
+    const levels = [...new Set(P.filter(p => p.total > 0).map(p => p.total))].sort((a, b) => a - b);
+    let prev = 0; const msgs = []; winners = [];
+    for (const lv of levels) {
+      let amount = 0; P.forEach(p => amount += Math.min(p.total, lv) - Math.min(p.total, prev));
+      const elig = live.filter(p => p.total >= lv);
+      if (amount && elig.length) {
+        const top = Math.max(...elig.map(p => p.best)), ws = elig.filter(p => p.best === top);
+        const share = Math.floor(amount / ws.length); let rest = amount - share * ws.length;
+        ws.forEach(p => { p.chips += share + (rest-- > 0 ? 1 : 0); if (!winners.includes(P.indexOf(p))) winners.push(P.indexOf(p)); });
+        msgs.push(`${ws.map(p => p.name).join(' & ')}: ${NAMES[catOf(top)]}`);
+      }
+      prev = lv;
+    }
+    pot = 0;
+    lastWin = [...new Set(msgs)].join(' · ');
+    const me = P[0];
+    if (live.includes(me) && winners.includes(0)) { const c = catOf(me.best); if (c > stats.best) { stats.best = c; persist(); } }
+    snd(winners.includes(0) ? 880 : 330, .25);
+    finishHand();
+  }
+  function finishHand() {
+    hideBar(); render();
+    setTimeout(() => { if (running) newHand(); }, shown ? 3200 : 1800);
+  }
+  function endTournament(place) {
+    running = false; hideBar();
+    const coins = [0, 150, 60, 25, 0][place];
+    if (place === 1) stats.w++;
+    persist(); if (coins) KC.addCoins(coins);
+    $('oT').textContent = place === 1 ? 'Turniersieg!' : `Platz ${place}`;
+    $('oP').textContent = place === 1 ? 'Du hast alle Chips am Tisch gewonnen.' : place === 4 ? 'Deine Chips sind weg. Neue Runde, neues Glück!' : 'Deine Chips sind weg, aber du hast lange durchgehalten.';
+    $('oC').textContent = coins ? `+${coins} Münzen` : '';
+    $('over').hidden = false;
+  }
+
+  // ---- bots
+  function botAct(i) {
+    if (!running || toAct !== i) return;
+    const p = P[i], call = curBet - p.bet, potNow = pot + P.reduce((a, q) => a + q.bet, 0);
+    const opp = inHand().length - 1, e = equity(p.hole, board, opp, 200);
+    const odds = call / (potNow + call), r = Math.random();
+    const strong = e > .5 + .25 / opp, monster = e > .75;
+    const raiseTo = f => Math.max(curBet + minRaise, Math.round((curBet + potNow * f) / 5) * 5);
+    if (call <= 0) {
+      if (monster || (strong && r < p.aggr)) return doAction(i, 'raise', raiseTo(.5 + Math.random() * .4));
+      if (r < p.aggr * .12) return doAction(i, 'raise', raiseTo(.4));   // little bluff
+      return doAction(i, 'check');
+    }
+    const need = odds + p.tight * .12 - (street === 0 ? .05 : 0);
+    if (e < need && !(r < p.aggr * .06 && call < p.chips * .15)) return doAction(i, 'fold');
+    if ((monster && r < .7) || (strong && r < p.aggr * .45 && call < p.chips * .5)) return doAction(i, 'raise', raiseTo(.7 + Math.random() * .5));
+    return doAction(i, 'call');
+  }
+
+  // ---- your controls
+  let raiseTo = 0;
+  function showBar() {
+    const p = P[0], call = curBet - p.bet;
+    $('bar').hidden = false; $('rbox').hidden = true;
+    $('bCall').textContent = call <= 0 ? 'Schieben' : call >= p.chips ? `All-in ${fmt(p.chips)}` : `Mitgehen ${fmt(call)}`;
+    $('bFold').disabled = call <= 0;
+    const canRaise = p.chips > call && P.some((q, k) => k && canAct(q));
+    $('bRaise').disabled = !canRaise; $('bRaise').textContent = curBet ? 'Erhöhen' : 'Setzen';
+    const lo = Math.min(p.bet + p.chips, curBet + minRaise), hi = p.bet + p.chips;
+    $('rng').min = lo; $('rng').max = hi; $('rng').step = 5; raiseTo = lo; $('rng').value = lo;
+    render();
+  }
+  function hideBar() { $('bar').hidden = true; }
+  $('bFold').onclick = () => { if (toAct !== 0) return; hideBar(); doAction(0, 'fold'); };
+  $('bCall').onclick = () => { if (toAct !== 0) return; hideBar(); doAction(0, curBet - P[0].bet <= 0 ? 'check' : 'call'); };
+  $('bRaise').onclick = () => {
+    if (toAct !== 0) return;
+    if ($('rbox').hidden) { $('rbox').hidden = false; $('bRaise').textContent = `Auf ${fmt(raiseTo)}`; return; }
+    hideBar(); doAction(0, 'raise', raiseTo);
+  };
+  $('rng').oninput = () => { raiseTo = +$('rng').value; $('bRaise').textContent = `Auf ${fmt(raiseTo)}`; };
+  document.querySelectorAll('.presets button').forEach(b => b.onclick = () => {
+    const p = P[0], potNow = pot + P.reduce((a, q) => a + q.bet, 0), lo = +$('rng').min, hi = +$('rng').max;
+    const v = { min: lo, half: curBet + Math.round(potNow / 2), pot: curBet + potNow, all: hi }[b.dataset.p];
+    raiseTo = Math.max(lo, Math.min(hi, Math.round(v / 5) * 5)); if (b.dataset.p === 'all') raiseTo = hi;
+    $('rng').value = raiseTo; $('bRaise').textContent = `Auf ${fmt(raiseTo)}`;
+  });
+
+  // ---- drawing
+  function render() {
+    const W = innerWidth, H = innerHeight, hud = document.querySelector('.hud').getBoundingClientRect().bottom;
+    const barH = $('bar').hidden ? 70 : $('bar').getBoundingClientRect().height + 10;
+    const cw = Math.min(58, Math.floor((W - 40) / 5.6)), sc = cw * .62;
+    const ft = hud + 12, fb = H - barH - 150, fx = 10, fw = W - 20;
+    const felt = $('felt'); felt.style.left = fx + 'px'; felt.style.top = ft + 'px'; felt.style.width = fw + 'px'; felt.style.height = Math.max(200, fb - ft) + 'px';
+    const cy = ft + 190 + Math.max(0, (fb - ft - 190) / 2 - 20);
+    T.innerHTML = '';
+    const put = (c, x, y, size, rot = 0, extra = '') => { const e = KC.cardEl(c); e.style.setProperty('--cw', size + 'px'); e.style.left = x + 'px'; e.style.top = y + 'px'; if (rot) e.style.transform = `rotate(${rot}deg)`; if (extra) e.className += ' ' + extra; T.appendChild(e); return e; };
+    const add = (cls, html, x, y) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; d.style.left = x + 'px'; d.style.top = y + 'px'; T.appendChild(d); return d; };
+    // board + pot
+    const bx = (W - (cw * 5 + 6 * 4)) / 2;
+    for (let k = 0; k < board.length; k++) put(board[k], bx + k * (cw + 6), cy - cw * .7, cw);
+    const totalPot = pot + (P.length ? P.reduce((a, q) => a + q.bet, 0) : 0);
+    if (totalPot) add('pot', `<i></i>${fmt(totalPot)}`, W / 2, cy - cw * .7 - 30);
+    if (lastWin) add('tag win', lastWin, W / 2, cy + cw * .8 + 8).style.maxWidth = (W - 40) + 'px';
+    // seats: 0 bottom, 1 left, 2 top, 3 right
+    // bots sit in a row along the top of the table, you at the bottom
+    const pos = [[W / 2, fb + 6], [W * .18, ft + 12], [W / 2, ft + 12], [W * .82, ft + 12]];
+    const betPos = [[W / 2, fb - 26], [W * .18, ft + 168], [W / 2, ft + 168], [W * .82, ft + 168]];
+    P.forEach((p, i) => {
+      const [x, y] = pos[i];
+      const s = document.createElement('div');
+      s.className = 'seat' + (toAct === i && running && !$('bar').hidden === (i === 0) && !shown && !winners.length ? ' turn' : '') + (!p.inHand ? ' out' : p.folded ? ' fold' : '');
+      s.style.left = x + 'px'; s.style.top = y + 'px';
+      if (i !== 0) {
+        s.innerHTML = `<div class="av" style="background:${p.col}">${p.name[0]}</div><div class="nm">${p.name}</div><div class="ch">${p.chips ? fmt(p.chips) : (p.inHand ? 'All-in' : 'raus')}</div>`;
+        T.appendChild(s);
+        if (p.inHand && !p.folded) p.hole.forEach((c, k) => put(shown ? c : { ...c, up: false }, x - sc * .9 + k * sc * .8, y + 92, sc, k ? 6 : -6, shown && winners.includes(i) ? 'hint' : ''));
+      } else {
+        s.style.width = '200px';
+        s.innerHTML = `<div class="nm">Du · <span style="color:var(--chip)">${fmt(p.chips)}</span></div>`;
+        T.appendChild(s);
+        p.hole.forEach((c, k) => put(c, x - cw * 1.05 + k * cw * 1.1, y + 22, cw * 1.05, k ? 5 : -5, (p.folded ? 'dim' : '') + (shown && winners.includes(0) ? ' hint' : '')));
+        if (board.length && p.inHand && !p.folded) add('mine', NAMES[catOf(best([...p.hole, ...board]))], x, y + 22 + cw * 1.5 + 6);
+      }
+      if (p.bet) add('bet', `<i></i>${fmt(p.bet)}`, betPos[i][0], betPos[i][1]);
+      if (tagMsg[i] && p.inHand) { const t = add('tag', tagMsg[i], i === 0 ? W / 2 + cw * 1.7 : x, i === 0 ? y + 2 : y + 112); t.style.zIndex = 20; if (i === 0) t.style.transform = 'none'; }
+      if (i === dealer && p.inHand) add('dealer', 'D', i === 0 ? W / 2 - cw * 1.6 : x + 36, i === 0 ? y + 10 : y + 14);
+    });
+  }
+
+  function renderMenu() { $('sT').textContent = stats.t; $('sW').textContent = stats.w; $('sB').textContent = stats.best >= 0 ? NAMES[stats.best] : '–'; $('menu').hidden = false; }
+  $('go').onclick = () => { $('menu').hidden = true; newTournament(); };
+  $('again').onclick = () => { $('over').hidden = true; newTournament(); };
+  $('toMenu').onclick = () => { $('over').hidden = true; renderMenu(); };
+  $('decks').onclick = $('menuDecks').onclick = () => KC.openShop();
+  KC.onChange(() => { if (P.length) render(); });
+  addEventListener('resize', () => { if (P.length) render(); });
+  renderMenu();
+  window.__poker = { get pot() { return pot; }, get P() { return P; }, get toAct() { return toAct; }, get board() { return board; }, get running() { return running; }, get street() { return street; }, eval5, best, NAMES, catOf, equity, newTournament,
+    act: (k, to) => { if (toAct === 0 && !$('bar').hidden) { hideBar(); doAction(0, k, to); } }, get barOpen() { return !$('bar').hidden; }, get curBet() { return curBet; } };
+})();
+</script>
+</body>
+</html>

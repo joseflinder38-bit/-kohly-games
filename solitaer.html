@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kohly Solitär</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito+Sans:wght@400;700;800&display=swap">
+<style>
+/* Layout: slim status bar on top, Klondike board (stock, waste, 4 foundations, 7 columns) filling the screen, tool bar at the bottom. */
+:root {
+  --ink: #1b2440; --paper: #fffaf0; --muted: #5b6685; --sun: #ffc531;
+  --f-display: "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --f-body: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--f-body); color: var(--ink); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  background: radial-gradient(circle at 50% 30%, #1f8a7a, #0d4a5a 60%, #0b2a44);
+}
+body::before { content: ""; position: fixed; inset: 0; opacity: .08; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 2px, transparent 2.5px) 0 0 / 28px 28px; }
+.hud { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; z-index: 5;
+  padding: max(10px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px)); }
+.back { font: 800 14px var(--f-body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: 7px 10px; text-decoration: none; }
+.chip { background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; padding: 4px 10px; font-weight: 800; font-variant-numeric: tabular-nums; font-size: 14px; }
+.chip.first { margin-left: auto; }
+#board { position: fixed; inset: 0; }
+.slot { position: absolute; width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .1); border: 2px dashed rgba(255,255,255,.35); display: grid; place-items: center;
+  color: rgba(255,255,255,.45); font: 400 calc(var(--cw) * .4) var(--f-display); }
+.slot.stock { cursor: pointer; }
+.tools { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 8px; z-index: 5;
+  padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.tb { font: 800 14px var(--f-body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: 9px 12px; cursor: pointer; }
+.tb.hot { background: var(--sun); }
+.tb:disabled { opacity: .45; cursor: default; }
+.card-wrap { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 20; background: rgba(8,20,40,.55); overflow-y: auto; touch-action: pan-y; }
+.card { background: var(--paper); border: 3px solid var(--ink); border-radius: 22px; padding: 20px; width: min(350px, 100%); display: grid; gap: 12px; text-align: center; box-shadow: 0 6px 0 rgba(27,36,64,.35); }
+.card h1 { margin: 0; font: 400 clamp(32px, 9vw, 42px)/1 var(--f-display); }
+.card h1 span { color: #1f8a7a; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.seg button { font: 800 15px var(--f-body); border: 2px solid var(--ink); border-radius: 12px; padding: 9px; background: #fff; cursor: pointer; color: var(--ink); }
+.seg button.on { background: var(--sun); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { border: 2px solid #e2e6f0; border-radius: 14px; padding: 8px 4px; display: grid; gap: 2px; }
+.stat b { font: 400 22px var(--f-display); font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.btn { font: 400 22px var(--f-display); border: 3px solid var(--ink); border-radius: 16px; padding: 10px 14px; background: var(--sun); color: var(--ink); cursor: pointer; }
+.btn.ghost { background: #fff; font: 800 15px var(--f-body); padding: 9px 12px; }
+.btn:focus-visible, .tb:focus-visible, .seg button:focus-visible { outline: 3px solid #2f8ad8; outline-offset: 2px; }
+.confetti { position: fixed; top: -20px; width: 10px; height: 14px; z-index: 19; pointer-events: none; animation: fall linear forwards; }
+@keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) { .kc-card.anim { transition: none; } .confetti { display: none; } }
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="back" href="index.html">&#8249; Spiele</a>
+  <div class="chip first" id="time">0:00</div>
+  <div class="chip" id="moves">0 Züge</div>
+</div>
+<div id="board" aria-label="Spielfeld"></div>
+<div class="tools">
+  <button class="tb" id="undo" type="button">&#8630; Zurück</button>
+  <button class="tb" id="hint" type="button">Tipp</button>
+  <button class="tb" id="decks" type="button">Decks</button>
+  <button class="tb" id="newG" type="button">Neu</button>
+  <button class="tb hot" id="auto" type="button" hidden>Fertig legen</button>
+</div>
+
+<div class="card-wrap" id="menu">
+  <div class="card">
+    <h1>Kohly <span>Solitär</span></h1>
+    <p>Leg alle Karten nach Farbe von Ass bis König auf die vier Ablagen. In den Spalten legst du absteigend und abwechselnd in zwei Farbgruppen an.</p>
+    <p style="font-size:14px">Tippen legt eine Karte automatisch an die beste Stelle. Du kannst Karten auch ziehen.</p>
+    <div class="seg" id="drawSeg"><button type="button" data-n="1">1 Karte ziehen</button><button type="button" data-n="3">3 Karten ziehen</button></div>
+    <div class="stats"><div class="stat"><small>Siege</small><b id="sWins">0</b></div><div class="stat"><small>Spiele</small><b id="sPlayed">0</b></div><div class="stat"><small>Bestzeit</small><b id="sBest">–</b></div></div>
+    <button class="btn" id="go" type="button">Neues Spiel</button>
+    <button class="btn ghost" id="menuDecks" type="button">Kartendecks wählen</button>
+    <button class="btn ghost" id="resume" type="button" hidden>Weiterspielen</button>
+  </div>
+</div>
+<div class="card-wrap" id="win" hidden>
+  <div class="card">
+    <h1>Gewonnen!</h1>
+    <div class="stats"><div class="stat"><small>Zeit</small><b id="wTime">0:00</b></div><div class="stat"><small>Züge</small><b id="wMoves">0</b></div><div class="stat"><small>Münzen</small><b id="wCoins">+0</b></div></div>
+    <p id="wNote"></p>
+    <button class="btn" id="again" type="button">Nochmal</button>
+    <button class="btn ghost" id="toMenu" type="button">Menü</button>
+  </div>
+</div>
+
+<script src="cards.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const board = $('board');
+  const SAVE = 'kohly-solitaer-v1';
+  const stats = { wins: 0, played: 0, best1: 0, best3: 0, drawN: 1 };
+  try { Object.assign(stats, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch (e) {}
+  const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(stats)); } catch (e) {} };
+  let AC = null;
+  function snd(f, d = .08, type = 'triangle', v = .04) {
+    try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime;
+      o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0001, n + d); o.connect(g).connect(AC.destination); o.start(n); o.stop(n + d + .02); } catch (e) {}
+  }
+
+  // ---- state
+  const v = c => c.r === 14 ? 1 : c.r;          // ace counts low here
+  const red = c => c.s === 1 || c.s === 2;
+  let cards = [], els = new Map(), stock, waste, found, tab, drawN = stats.drawN, moves, t0, tEnd, history, playing = false, won = false;
+  function deal() {
+    cards = KC.shuffle(KC.deck()); cards.forEach(c => c.up = false);
+    stock = []; waste = []; found = [[], [], [], []]; tab = [[], [], [], [], [], [], []];
+    let k = 0;
+    for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) { const c = cards[k++]; c.up = j === i; tab[j].push(c); }
+    while (k < cards.length) stock.push(cards[k++]);
+    moves = 0; t0 = 0; tEnd = 0; history = []; won = false;
+    board.querySelectorAll('.kc-card').forEach(e => e.remove()); els.clear();
+    for (const c of cards) { const e = KC.cardEl(c); e.dataset.id = c.id; board.appendChild(e); els.set(c.id, e); }
+    layout(); render(false);
+    requestAnimationFrame(() => els.forEach(e => e.classList.add('anim')));
+    stats.played++; persist(); playing = true;
+  }
+  const snapshot = () => JSON.stringify({ stock: stock.map(c => c.id), waste: waste.map(c => c.id), found: found.map(f => f.map(c => c.id)), tab: tab.map(t => t.map(c => c.id)), up: cards.filter(c => c.up).map(c => c.id), moves });
+  function restore(s) {
+    const o = JSON.parse(s), byId = id => cards.find(c => c.id === id), up = new Set(o.up);
+    stock = o.stock.map(byId); waste = o.waste.map(byId); found = o.found.map(f => f.map(byId)); tab = o.tab.map(t => t.map(byId)); moves = o.moves;
+    cards.forEach(c => c.up = up.has(c.id));
+  }
+  const save = () => { history.push(snapshot()); if (history.length > 200) history.shift(); if (!t0) t0 = performance.now(); };
+
+  // ---- geometry
+  let cw, ch, gap, top0, top1, colX = [], slots = {};
+  function layout() {
+    const W = innerWidth, H = innerHeight;
+    gap = Math.max(4, Math.round(W * .014));
+    cw = Math.min(92, Math.floor((W - 16 - gap * 6) / 7), Math.floor((H - 160) / 1.4 / 3.2));
+    ch = Math.round(cw * 1.4);
+    document.documentElement.style.setProperty('--cw', cw + 'px');
+    const left = (W - (cw * 7 + gap * 6)) / 2;
+    colX = Array.from({ length: 7 }, (_, i) => left + i * (cw + gap));
+    const hudH = document.querySelector('.hud').getBoundingClientRect().bottom;
+    top0 = hudH + 12; top1 = top0 + ch + Math.max(10, gap * 2);
+    if (!slots.stock) {
+      for (const id of ['stock', 'f0', 'f1', 'f2', 'f3', 't0', 't1', 't2', 't3', 't4', 't5', 't6']) { const d = document.createElement('div'); d.className = 'slot' + (id === 'stock' ? ' stock' : ''); d.dataset.slot = id; board.appendChild(d); slots[id] = d; }
+      slots.stock.textContent = '↻';
+      ['f0', 'f1', 'f2', 'f3'].forEach((id, i) => slots[id].textContent = 'A');
+    }
+    const place = (el, x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
+    place(slots.stock, colX[0], top0);
+    for (let i = 0; i < 4; i++) place(slots['f' + i], colX[3 + i], top0);
+    for (let i = 0; i < 7; i++) place(slots['t' + i], colX[i], top1);
+  }
+  function colOffsets(col) {
+    const avail = innerHeight - top1 - ch - 70;
+    let dn = ch * .14, up = ch * .27;
+    const need = col.reduce((a, c, i) => i === col.length - 1 ? a : a + (c.up ? up : dn), 0);
+    const k = need > avail ? avail / need : 1;
+    return [dn * k, up * k];
+  }
+  function posOf(c) {
+    let i = stock.indexOf(c);
+    if (i >= 0) return [colX[0], top0, i];
+    i = waste.indexOf(c);
+    if (i >= 0) { const shown = drawN === 3 ? Math.min(3, waste.length) : 1, k = i - (waste.length - shown); return [colX[1] + Math.max(0, k) * cw * .32, top0, 100 + i]; }
+    for (let f = 0; f < 4; f++) { i = found[f].indexOf(c); if (i >= 0) return [colX[3 + f], top0, 200 + i]; }
+    for (let t = 0; t < 7; t++) {
+      i = tab[t].indexOf(c);
+      if (i >= 0) { const [dn, up] = colOffsets(tab[t]); let y = top1; for (let j = 0; j < i; j++) y += tab[t][j].up ? up : dn; return [colX[t], y, 300 + i]; }
+    }
+    return [0, 0, 0];
+  }
+  function render() {
+    for (const c of cards) {
+      const e = els.get(c.id), [x, y, z] = posOf(c);
+      e.style.left = x + 'px'; e.style.top = y + 'px'; e.style.zIndex = z; e.style.transform = '';
+      e.classList.toggle('down', !c.up); e.classList.remove('hint');
+    }
+    slots.stock.textContent = stock.length ? '' : (waste.length ? '↻' : '');
+    $('moves').textContent = `${moves} Züge`;
+    $('undo').disabled = !history.length;
+    const done = playing && !stock.length && !waste.length && tab.every(t => t.every(c => c.up));
+    $('auto').hidden = !done || won;
+    if (playing && found.every(f => f.length === 13)) finish();
+  }
+
+  // ---- rules
+  const canFound = (c, f) => found[f].length ? (found[f][found[f].length - 1].s === c.s && v(found[f][found[f].length - 1]) === v(c) - 1) : v(c) === 1;
+  const canTab = (c, t) => { const col = tab[t]; if (!col.length) return v(c) === 13; const top = col[col.length - 1]; return top.up && red(top) !== red(c) && v(top) === v(c) + 1; };
+  function where(c) {
+    if (waste[waste.length - 1] === c) return { pile: waste, i: waste.length - 1, kind: 'w' };
+    for (let f = 0; f < 4; f++) if (found[f][found[f].length - 1] === c) return { pile: found[f], i: found[f].length - 1, kind: 'f', n: f };
+    for (let t = 0; t < 7; t++) { const i = tab[t].indexOf(c); if (i >= 0 && c.up) return { pile: tab[t], i, kind: 't', n: t }; }
+    return null;
+  }
+  function moveGroup(from, i, dest) {
+    save();
+    const group = from.pile.splice(i);
+    dest.push(...group);
+    if (from.kind === 't' && from.pile.length && !from.pile[from.pile.length - 1].up) from.pile[from.pile.length - 1].up = true;
+    moves++; snd(dest === found[0] || dest === found[1] || dest === found[2] || dest === found[3] ? 880 : 520);
+    render();
+  }
+  function bestTarget(c, loc) {
+    const single = loc.i === loc.pile.length - 1;
+    if (single && loc.kind !== 'f') for (let f = 0; f < 4; f++) if (canFound(c, f)) return found[f];
+    const order = [0, 1, 2, 3, 4, 5, 6].filter(t => !(loc.kind === 't' && loc.n === t));
+    for (const t of order) if (tab[t].length && canTab(c, t)) return tab[t];
+    if (!(loc.kind === 't' && loc.i === 0)) for (const t of order) if (!tab[t].length && canTab(c, t)) return tab[t];
+    return null;
+  }
+  function drawStock() {
+    if (!stock.length && !waste.length) return;
+    save();
+    if (!stock.length) { while (waste.length) { const c = waste.pop(); c.up = false; stock.push(c); } snd(300); }
+    else { for (let k = 0; k < drawN && stock.length; k++) { const c = stock.pop(); c.up = true; waste.push(c); } snd(640, .05); }
+    moves++; render();
+  }
+  function shake(c) { const e = els.get(c.id); e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); snd(160, .1, 'square', .025); }
+  function tap(c) {
+    if (stock.includes(c)) return drawStock();
+    const loc = where(c); if (!loc) return;
+    const dest = bestTarget(c, loc);
+    if (dest) moveGroup(loc, loc.i, dest); else shake(c);
+  }
+  function findHint() {
+    const srcs = [];
+    if (waste.length) srcs.push(waste[waste.length - 1]);
+    for (const t of tab) { const i = t.findIndex(c => c.up); if (i >= 0) { srcs.push(t[t.length - 1]); if (i < t.length - 1 || i > 0) srcs.push(t[i]); } }
+    for (const c of srcs) {
+      const loc = where(c); if (!loc) continue;
+      const dest = bestTarget(c, loc);
+      if (!dest) continue;
+      if (loc.kind === 't' && !found.includes(dest) && loc.i === 0 && !dest.length) continue;            // pointless king shuffle
+      if (loc.kind === 't' && !found.includes(dest) && loc.i > 0 && loc.pile[loc.i - 1].up && c !== loc.pile[loc.pile.length - 1]) continue;   // moves without revealing anything
+      return c;
+    }
+    return stock.length || waste.length ? 'stock' : null;
+  }
+
+  // ---- input: tap or drag
+  let drag = null;
+  board.addEventListener('pointerdown', e => {
+    if (!playing || won) return;
+    const el = e.target.closest('.kc-card'), slot = e.target.closest('.slot');
+    if (!el) { if (slot && slot.dataset.slot === 'stock') drawStock(); return; }
+    const c = cards.find(k => k.id === +el.dataset.id);
+    const loc = c.up ? where(c) : null;
+    drag = { c, loc, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, group: loc ? loc.pile.slice(loc.i) : [] };
+    board.setPointerCapture?.(e.pointerId);
+  });
+  board.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id || !drag.loc) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    drag.moved = true;
+    drag.group.forEach((c, k) => { const el = els.get(c.id); el.classList.remove('anim'); el.style.transform = `translate(${dx}px,${dy}px)`; el.style.zIndex = 1000 + k; });
+  });
+  const up = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    d.group.forEach(c => els.get(c.id).classList.add('anim'));
+    if (!d.moved) { if (d.c.up || stock.includes(d.c)) tap(d.c); return; }
+    const r = els.get(d.c.id).getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dest = null;
+    const hit = (x, y) => Math.abs(cx - (x + cw / 2)) < cw * .8 && cy > y - ch * .3;
+    if (d.group.length === 1 && d.loc.kind !== 'f') for (let f = 0; f < 4; f++) if (hit(colX[3 + f], top0) && cy < top0 + ch * 1.2 && canFound(d.c, f)) dest = found[f];
+    if (!dest) for (let t = 0; t < 7; t++) {
+      if (d.loc.kind === 't' && d.loc.n === t) continue;
+      const col = tab[t], last = col.length ? posOf(col[col.length - 1])[1] : top1;
+      if (hit(colX[t], top1) && cy < last + ch * 1.3 && canTab(d.c, t)) { dest = col; break; }
+    }
+    if (dest) moveGroup(d.loc, d.loc.i, dest); else render();
+  };
+  board.addEventListener('pointerup', up); board.addEventListener('pointercancel', up);
+
+  // ---- tools
+  $('undo').onclick = () => { if (!history.length || won) return; restore(history.pop()); render(); snd(400, .05); };
+  $('hint').onclick = () => {
+    if (!playing || won) return;
+    const h = findHint();
+    if (h === 'stock') { slots.stock.animate([{ boxShadow: '0 0 0 4px #3dff9e' }, { boxShadow: 'none' }], 900); if (stock.length) els.get(stock[stock.length - 1].id).classList.add('hint'); }
+    else if (h) els.get(h.id).classList.add('hint');
+    else { $('moves').textContent = 'Keine Züge mehr'; }
+  };
+  $('decks').onclick = $('menuDecks').onclick = () => KC.openShop();
+  $('newG').onclick = () => { renderMenu(true); };
+  $('auto').onclick = () => {
+    $('auto').hidden = true;
+    const step = () => {
+      for (let t = 0; t < 7; t++) { const col = tab[t], c = col[col.length - 1]; if (!c) continue; for (let f = 0; f < 4; f++) if (canFound(c, f)) { col.pop(); found[f].push(c); moves++; snd(700 + found[f].length * 20, .05); render(); if (!won) setTimeout(step, 90); return; } }
+    };
+    step();
+  };
+  function finish() {
+    if (won) return; won = true; playing = false; tEnd = performance.now();
+    const secs = Math.round((tEnd - (t0 || tEnd)) / 1000), key = 'best' + drawN, rec = !stats[key] || secs < stats[key];
+    stats.wins++; if (rec) stats[key] = secs; persist();
+    const coins = drawN === 3 ? 80 : 50; KC.addCoins(coins);
+    $('wTime').textContent = fmt(secs); $('wMoves').textContent = moves; $('wCoins').textContent = '+' + coins;
+    $('wNote').textContent = rec ? 'Neue Bestzeit!' : `Bestzeit: ${fmt(stats[key])}`;
+    for (let i = 0; i < 60; i++) { const d = document.createElement('i'); d.className = 'confetti'; d.style.left = Math.random() * 100 + 'vw'; d.style.background = ['#ff4f9a', '#ffc531', '#2ff3ff', '#3dff9e', '#b48cff'][i % 5]; d.style.animationDuration = 1.6 + Math.random() * 1.8 + 's'; d.style.animationDelay = Math.random() * .6 + 's'; document.body.appendChild(d); setTimeout(() => d.remove(), 4200); }
+    [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => snd(f, .2), i * 120));
+    setTimeout(() => { $('win').hidden = false; }, 700);
+  }
+  const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  setInterval(() => { if (playing && t0 && !won) $('time').textContent = fmt(Math.floor((performance.now() - t0) / 1000)); }, 500);
+
+  function renderMenu(canResume) {
+    $('drawSeg').querySelectorAll('button').forEach(b => { b.classList.toggle('on', +b.dataset.n === drawN); b.onclick = () => { drawN = +b.dataset.n; stats.drawN = drawN; persist(); renderMenu(canResume); }; });
+    $('sWins').textContent = stats.wins; $('sPlayed').textContent = stats.played;
+    $('sBest').textContent = stats['best' + drawN] ? fmt(stats['best' + drawN]) : '–';
+    $('resume').hidden = !canResume || !playing; $('menu').hidden = false;
+  }
+  $('go').onclick = () => { $('menu').hidden = true; $('time').textContent = '0:00'; deal(); };
+  $('resume').onclick = () => { $('menu').hidden = true; };
+  $('again').onclick = () => { $('win').hidden = true; $('time').textContent = '0:00'; deal(); };
+  $('toMenu').onclick = () => { $('win').hidden = true; renderMenu(false); };
+  addEventListener('resize', () => { if (!cards.length) return; layout(); render(); });
+
+  layout(); renderMenu(false);
+  window.__sol = { get tab() { return tab; }, get found() { return found; }, get stock() { return stock; }, get waste() { return waste; }, tap, drawStock, findHint, get won() { return won; }, deal, cards: () => cards };
+})();
+</script>
+</body>
+</html>
